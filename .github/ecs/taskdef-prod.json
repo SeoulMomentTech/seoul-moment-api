@@ -154,6 +154,30 @@
         {
           "name": "TWSMS_PASS",
           "valueFrom": "arn:aws:secretsmanager:ap-east-2:156321659479:secret:seoul-moment-api-j95f9N:TWSMS_PASS::"
+        },
+        {
+          "name": "ECPAY_MERCHANT_ID",
+          "valueFrom": "arn:aws:secretsmanager:ap-east-2:156321659479:secret:seoul-moment-api-j95f9N:ECPAY_MERCHANT_ID::"
+        },
+        {
+          "name": "ECPAY_HASH_KEY",
+          "valueFrom": "arn:aws:secretsmanager:ap-east-2:156321659479:secret:seoul-moment-api-j95f9N:ECPAY_HASH_KEY::"
+        },
+        {
+          "name": "ECPAY_HASH_IV",
+          "valueFrom": "arn:aws:secretsmanager:ap-east-2:156321659479:secret:seoul-moment-api-j95f9N:ECPAY_HASH_IV::"
+        },
+        {
+          "name": "ECPAY_CREDIT_CHECK_CODE",
+          "valueFrom": "arn:aws:secretsmanager:ap-east-2:156321659479:secret:seoul-moment-api-j95f9N:ECPAY_CREDIT_CHECK_CODE::"
+        },
+        {
+          "name": "LINE_PAY_CHANNEL_ID",
+          "valueFrom": "arn:aws:secretsmanager:ap-east-2:156321659479:secret:seoul-moment-api-j95f9N:LINE_PAY_CHANNEL_ID::"
+        },
+        {
+          "name": "LINE_PAY_CHANNEL_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:ap-east-2:156321659479:secret:seoul-moment-api-j95f9N:LINE_PAY_CHANNEL_SECRET::"
         }
       ],
       "logConfiguration": {

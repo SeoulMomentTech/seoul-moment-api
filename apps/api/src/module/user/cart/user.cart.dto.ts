@@ -177,6 +177,21 @@ export class PatchUserCartRequest {
   quantity: number;
 }
 
+export class PostUserCartPreviewRequest {
+  @ApiProperty({
+    description:
+      '체크한 장바구니 라인 ID 목록 (1~100개). 이 라인들만으로 금액·할인을 계산한다',
+    example: [1, 2],
+    type: [Number],
+  })
+  @IsArray()
+  @IsInt({ each: true })
+  @IsPositive({ each: true })
+  @ArrayNotEmpty()
+  @ArrayMaxSize(100)
+  cartItemIds: number[];
+}
+
 export class DeleteUserCartRequest {
   @ApiPropertyOptional({
     description: '삭제할 장바구니 라인 ID 목록. 생략하면 전체를 비운다',
@@ -390,6 +405,34 @@ export class GetUserCartResponse {
   })
   amountToFreeShipping: number;
 
+  @ApiProperty({
+    description:
+      '국제배송비 지원 할인액(NT$). 상품 합계에서 1회 차감된다. 기능이 꺼져 있으면 0',
+    example: 120,
+  })
+  internationalDiscount: number;
+
+  @ApiPropertyOptional({
+    description:
+      '다음 할인 구간의 상품 합계 기준 NT$. 기능이 꺼져 있거나 마지막 구간이면 null',
+    nullable: true,
+    example: 5000,
+  })
+  nextDiscountThreshold: number | null;
+
+  @ApiPropertyOptional({
+    description: '다음 구간에서 받는 할인액 NT$. 없으면 null',
+    nullable: true,
+    example: 250,
+  })
+  nextDiscountAmount: number | null;
+
+  @ApiProperty({
+    description: '다음 할인 구간까지 남은 금액 NT$. 다음 구간이 없으면 0',
+    example: 1360,
+  })
+  amountToNextDiscount: number;
+
   @ApiProperty({ description: '예상 결제 금액', example: 960 })
   estimatedTotalAmount: number;
 
@@ -409,6 +452,10 @@ export class GetUserCartResponse {
       remoteIslandFee,
       freeShippingThreshold: amount.freeShippingThreshold,
       amountToFreeShipping: amount.amountToFreeShipping,
+      internationalDiscount: amount.internationalDiscount,
+      nextDiscountThreshold: amount.nextDiscountThreshold,
+      nextDiscountAmount: amount.nextDiscountAmount,
+      amountToNextDiscount: amount.amountToNextDiscount,
       estimatedTotalAmount: amount.totalAmount,
       totalCount,
     });
