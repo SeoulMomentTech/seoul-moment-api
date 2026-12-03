@@ -1,3 +1,4 @@
+import { Configuration } from '@app/config/configuration';
 import { faker } from '@faker-js/faker';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -1063,6 +1064,83 @@ describe('UserOrderController (E2E)', () => {
       expect(res.body.data.isShippingEstimated).toBe(false);
       expect(res.body.data.isRemoteIsland).toBe(true);
       expect(res.body.data.shippingFee).toBe(100);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  describe('결제 오픈 전 — 허용 목록(PURCHASE_ALLOWED_EMAILS)', () => {
+    function allowOnly(email: string) {
+      const config = Configuration.getConfig();
+      jest
+        .spyOn(Configuration, 'getConfig')
+        .mockReturnValue({ ...config, PURCHASE_ALLOWED_EMAILS: [email] });
+    }
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('목록에 없는 회원은 주문서·주문 생성·결제 시작이 403 과 안내 문구로 막힌다', async () => {
+      // Given
+      const { oneTimeToken } = await signUpAndLogin();
+      const { productVariantId } = await createVariant({ price: 500 });
+      const body = { items: [{ productVariantId, quantity: 1 }] };
+      allowOnly('tester@example.com');
+
+      // When
+      const previewRes = await preview(oneTimeToken, body);
+      const orderRes = await createOrder(oneTimeToken, body);
+      const paymentRes = await request(app.getHttpServer())
+        .post(`${ORDER_BASE}/1/payment`)
+        .set('Authorization', `Bearer ${oneTimeToken}`)
+        .set('Accept-language', 'zh-TW');
+
+      // Then
+      expect(previewRes.status).toBe(403);
+      expect(previewRes.body.message).toBe('서비스 준비중입니다');
+      expect(orderRes.status).toBe(403);
+      expect(paymentRes.status).toBe(403);
+      expect(paymentRes.body.message).toBe('服務準備中');
+      const orders = await dataSource.query(`SELECT id FROM "order"`);
+      expect(orders).toHaveLength(0);
+    });
+
+    it('대문자만 다른 이메일로 가입한 회원은 통과하지 못한다', async () => {
+      // Given - 가입은 대소문자를 구분해 같은 주소로 보지 않는다
+      const email = `Tester.${faker.string.alphanumeric(8)}@example.com`;
+      const password = faker.internet.password({ length: 12 });
+      await request(app.getHttpServer())
+        .post(`${USER_AUTH_BASE}/signup`)
+        .send({ email, password, nickname: faker.string.alpha(10) })
+        .expect(204);
+      const loginRes = await request(app.getHttpServer())
+        .post(`${USER_AUTH_BASE}/login`)
+        .send({ email, password });
+      allowOnly(email.toLowerCase());
+
+      // When
+      const res = await preview(loginRes.body.data.token, { items: [] });
+
+      // Then
+      expect(res.status).toBe(403);
+    });
+
+    it('목록에 있는 회원은 그대로 통과한다', async () => {
+      // Given
+      const { userId, oneTimeToken } = await signUpAndLogin();
+      const { productVariantId } = await createVariant({ price: 500 });
+      const [{ email }] = await dataSource.query(
+        `SELECT email FROM "user" WHERE id = $1`,
+        [userId],
+      );
+      allowOnly(email);
+
+      // When
+      const res = await preview(oneTimeToken, {
+        items: [{ productVariantId, quantity: 1 }],
+        ...MAIN_ISLAND,
+      });
+
+      // Then
+      expect(res.status).toBe(200);
     });
   });
 

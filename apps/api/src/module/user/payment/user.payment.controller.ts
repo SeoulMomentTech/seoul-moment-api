@@ -14,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation } from '@nestjs/swagger';
+import { PurchaseOpenGuard } from 'apps/api/src/guard/purchase-open.guard';
 import { UserOneTimeTokenGuard } from 'apps/api/src/guard/user-one-time-token.guard';
 
 import { PaymentStartService } from '../../payment/payment-start.service';
@@ -42,8 +43,9 @@ export class UserPaymentController {
     enum: LanguageCode,
   })
   @ApiBearerAuth(SwaggerAuthName.ACCESS_TOKEN)
-  @UseGuards(UserOneTimeTokenGuard)
+  @UseGuards(UserOneTimeTokenGuard, PurchaseOpenGuard)
   @ResponseData(PostUserPaymentResponse, HttpStatus.CREATED)
+  @ResponseException(HttpStatus.FORBIDDEN, '서비스 준비중 (결제 오픈 전)')
   @ResponseException(HttpStatus.NOT_FOUND, 'Order not found')
   @ResponseException(
     HttpStatus.CONFLICT,

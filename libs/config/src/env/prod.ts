@@ -68,6 +68,8 @@ const getConfig = (): ConfigImpl => ({
   STOREFRONT_BASE_URL:
     process.env.STOREFRONT_BASE_URL || 'https://seoulmoment.com.tw',
   ALLOW_LOCALHOST_RETURN_URL: false,
+  // 결제 오픈 전 — 이 계정만 구매·환불을 시험한다. 전체 오픈 때 [] 로 바꾼다
+  PURCHASE_ALLOWED_EMAILS: ['seoulmomentkr@gmail.com'],
   PAYMENT_TRADE_NO_PREFIX: process.env.PAYMENT_TRADE_NO_PREFIX || 'SM',
 
   ECPAY_INVOICE_MERCHANT_ID:
