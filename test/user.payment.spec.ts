@@ -16,6 +16,7 @@ import { DataSource } from 'typeorm';
 
 import { getDataSource, truncateTables } from './setup/db.helper';
 import { closeTestApp, getTestApp } from './setup/test-app';
+import { InvoiceIssueService } from '../apps/api/src/module/invoice/invoice-issue.service';
 import { EcpayPaymentService } from '../apps/api/src/module/payment/ecpay-payment.service';
 import { PaymentBatchService } from '../apps/api/src/module/payment/payment-batch.service';
 
@@ -35,6 +36,9 @@ const TRANSACTION_ID = '2026102612345678901';
 describe('결제 (E2E) — ECPay · LINE Pay', () => {
   let app: INestApplication;
   let dataSource: DataSource;
+  // 결제 확정 커밋 뒤에 띄운 발표 발행 작업. 테스트가 끝나도 돌고 있으면 모의 객체가 풀린 뒤
+  // 진짜 ECPay 를 부르고, id 가 1 부터 다시 매겨진 다음 테스트의 주문에 결과를 쓴다
+  const invoiceJobs: Promise<unknown>[] = [];
 
   beforeAll(async () => {
     // Given - 앱 싱글톤 획득 (최초 1회만 부트스트랩)
@@ -43,6 +47,15 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
   }, 60_000);
 
   beforeEach(async () => {
+    const invoiceIssue = app.get(InvoiceIssueService);
+    const issueForOrder = invoiceIssue.issueForOrder.bind(invoiceIssue);
+    jest.spyOn(invoiceIssue, 'issueForOrder').mockImplementation((orderId) => {
+      const job = issueForOrder(orderId);
+      invoiceJobs.push(job.catch(() => undefined));
+
+      return job;
+    });
+
     // 결제 확정 커밋 뒤 전자발표를 발행한다 — 테스트에서는 ECPay 를 부르지 않는다
     jest.spyOn(app.get(ExternalEcpayInvoiceService), 'issue').mockResolvedValue(
       EcpayInvoiceResultDto.fromIssue({
@@ -62,6 +75,7 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
   });
 
   afterEach(async () => {
+    await Promise.all(invoiceJobs.splice(0));
     jest.restoreAllMocks();
 
     const cache = app.get(CacheService);
