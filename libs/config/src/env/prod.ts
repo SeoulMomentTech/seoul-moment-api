@@ -65,7 +65,8 @@ const getConfig = (): ConfigImpl => ({
   LINE_PAY_API_URL: process.env.LINE_PAY_API_URL || 'https://api-pay.line.me',
   PAYMENT_CALLBACK_BASE_URL:
     process.env.PAYMENT_CALLBACK_BASE_URL || 'https://api.seoulmoment.com.tw',
-  STOREFRONT_BASE_URL: process.env.STOREFRONT_BASE_URL || '',
+  STOREFRONT_BASE_URL:
+    process.env.STOREFRONT_BASE_URL || 'https://seoulmoment.com.tw',
   ALLOW_LOCALHOST_RETURN_URL: false,
   PAYMENT_TRADE_NO_PREFIX: process.env.PAYMENT_TRADE_NO_PREFIX || 'SM',
 
