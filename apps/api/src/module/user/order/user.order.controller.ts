@@ -20,6 +20,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation } from '@nestjs/swagger';
+import { PurchaseOpenGuard } from 'apps/api/src/guard/purchase-open.guard';
 import { UserOneTimeTokenGuard } from 'apps/api/src/guard/user-one-time-token.guard';
 
 import {
@@ -54,8 +55,9 @@ export class UserOrderController {
     enum: LanguageCode,
   })
   @ApiBearerAuth(SwaggerAuthName.ACCESS_TOKEN)
-  @UseGuards(UserOneTimeTokenGuard)
+  @UseGuards(UserOneTimeTokenGuard, PurchaseOpenGuard)
   @ResponseData(PostUserOrderPreviewResponse)
+  @ResponseException(HttpStatus.FORBIDDEN, '서비스 준비중 (결제 오픈 전)')
   @ResponseException(
     HttpStatus.NOT_FOUND,
     'Cart item or product variant not found',
@@ -92,8 +94,9 @@ export class UserOrderController {
     enum: LanguageCode,
   })
   @ApiBearerAuth(SwaggerAuthName.ACCESS_TOKEN)
-  @UseGuards(UserOneTimeTokenGuard)
+  @UseGuards(UserOneTimeTokenGuard, PurchaseOpenGuard)
   @ResponseData(PostUserOrderResponse, HttpStatus.CREATED)
+  @ResponseException(HttpStatus.FORBIDDEN, '서비스 준비중 (결제 오픈 전)')
   @ResponseException(
     HttpStatus.NOT_FOUND,
     'Cart item or product variant not found',
