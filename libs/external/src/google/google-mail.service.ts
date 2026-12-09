@@ -22,6 +22,8 @@ export class ExternalGoogleMailService {
     subject: string,
     html: string,
     cc: string[] = [],
+    // null 이면 Reply-To 를 넣지 않아 회신이 보낸 주소(상점)로 온다 — 고객 알림 메일용
+    replyTo: string | null = to,
   ): Promise<void> {
     try {
       await this.mailService.sendMail({
@@ -30,7 +32,7 @@ export class ExternalGoogleMailService {
         subject,
         html,
         cc: cc.join(','),
-        replyTo: to,
+        replyTo: replyTo ?? undefined,
       });
     } catch (error) {
       this.logger.error('이메일 전송 실패', error, { to, subject });

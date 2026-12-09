@@ -37,6 +37,11 @@ export interface ConfigImpl {
   LINE_CHANNEL_ID: string;
   /** LINE Bot 전용 API 를 부를 때 요구하는 공유 시크릿 */
   LINE_BOT_API_KEY: string;
+  /**
+   * LINE 공식계정(Messaging API) 채널 액세스 토큰. 결제 완료 메시지를 보낸다.
+   * LINE 로그인 채널과 같은 프로바이더여야 userId 가 맞는다. 비우면 LINE 메시지를 보내지 않는다
+   */
+  LINE_MESSAGING_ACCESS_TOKEN: string;
 
   SERPER_URL: string;
   SERPER_API_KEY: string;

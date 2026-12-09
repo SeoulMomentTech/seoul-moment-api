@@ -1,9 +1,12 @@
 import { CacheService } from '@app/cache/cache.service';
+import { Configuration } from '@app/config/configuration';
 import { EcpayInvoiceResultDto } from '@app/external/ecpay/ecpay-invoice.dto';
 import { ExternalEcpayInvoiceService } from '@app/external/ecpay/ecpay-invoice.service';
 import { generateCheckMacValue } from '@app/external/ecpay/ecpay.check-mac';
 import { EcpayTradeInfoDto } from '@app/external/ecpay/ecpay.dto';
 import { ExternalEcpayService } from '@app/external/ecpay/ecpay.service';
+import { ExternalGoogleMailService } from '@app/external/google/google-mail.service';
+import { ExternalLineMessageService } from '@app/external/line/line-message.service';
 import {
   LinePayRequestResultDto,
   LinePayResultDto,
@@ -11,6 +14,7 @@ import {
 import { ExternalLinePayService } from '@app/external/linepay/linepay.service';
 import { faker } from '@faker-js/faker';
 import { INestApplication } from '@nestjs/common';
+import { of } from 'rxjs';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 
@@ -19,6 +23,7 @@ import { closeTestApp, getTestApp } from './setup/test-app';
 import { InvoiceIssueService } from '../apps/api/src/module/invoice/invoice-issue.service';
 import { EcpayPaymentService } from '../apps/api/src/module/payment/ecpay-payment.service';
 import { PaymentBatchService } from '../apps/api/src/module/payment/payment-batch.service';
+import { PaymentNoticeService } from '../apps/api/src/module/payment/payment-notice.service';
 
 const USER_AUTH_BASE = '/user/auth';
 const CART_BASE = '/user/cart';
@@ -39,6 +44,8 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
   // 결제 확정 커밋 뒤에 띄운 발표 발행 작업. 테스트가 끝나도 돌고 있으면 모의 객체가 풀린 뒤
   // 진짜 ECPay 를 부르고, id 가 1 부터 다시 매겨진 다음 테스트의 주문에 결과를 쓴다
   const invoiceJobs: Promise<unknown>[] = [];
+  let mailSpy: jest.SpyInstance;
+  let linePushSpy: jest.SpyInstance;
 
   beforeAll(async () => {
     // Given - 앱 싱글톤 획득 (최초 1회만 부트스트랩)
@@ -55,6 +62,22 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
 
       return job;
     });
+
+    // 결제 완료 알림도 커밋 뒤에 돈다 — 같은 이유로 끝날 때까지 기다리고, 메일·LINE 은 실제로 보내지 않는다
+    const notice = app.get(PaymentNoticeService);
+    const notifyPaid = notice.notifyPaid.bind(notice);
+    jest.spyOn(notice, 'notifyPaid').mockImplementation((orderId, payment) => {
+      const job = notifyPaid(orderId, payment);
+      invoiceJobs.push(job);
+
+      return job;
+    });
+    mailSpy = jest
+      .spyOn(app.get(ExternalGoogleMailService, { strict: false }), 'sendMail')
+      .mockResolvedValue(undefined);
+    linePushSpy = jest
+      .spyOn(app.get(ExternalLineMessageService, { strict: false }), 'pushText')
+      .mockResolvedValue(true);
 
     // 결제 확정 커밋 뒤 전자발표를 발행한다 — 테스트에서는 ECPay 를 부르지 않는다
     jest.spyOn(app.get(ExternalEcpayInvoiceService), 'issue').mockResolvedValue(
@@ -767,6 +790,162 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
       expect(res.text).toBe('1|OK');
       expect((await orderRow(started.orderId)).status).toBe('PAID');
       expect(await stockOf(started.variantId)).toBe(8);
+    });
+  });
+
+  describe('결제 완료 알림 — 메일 · LINE 메시지', () => {
+    /** 커밋 뒤에 띄운 알림·발표 작업이 끝날 때까지 */
+    const settled = () => Promise.all(invoiceJobs);
+
+    async function emailOf(userId: number): Promise<string> {
+      const [{ email }] = await dataSource.query(
+        `SELECT email FROM "user" WHERE id = $1`,
+        [userId],
+      );
+
+      return email;
+    }
+
+    async function orderNumberOf(orderId: number): Promise<string> {
+      const [row] = await dataSource.query(
+        `SELECT order_number FROM "order" WHERE id = $1`,
+        [orderId],
+      );
+
+      return row.order_number;
+    }
+
+    async function linkLine(userId: number) {
+      await dataSource.query(
+        `INSERT INTO user_sns (user_id, provider, provider_user_id) VALUES ($1, 'LINE', 'U1234567890abcdef')`,
+        [userId],
+      );
+    }
+
+    it('카드 결제가 확정되면 주문 내역 메일을 한 통 보낸다 (LINE 미연결 회원은 메일만)', async () => {
+      // Given
+      const started = await ecpayStarted({ quantity: 2 });
+      await dataSource.query(
+        `UPDATE order_item SET product_name_snapshot = $1 WHERE order_id = $2`,
+        ['手霜 <b>50ml</b>', started.orderId],
+      );
+
+      // When
+      await ecpayPost(
+        'return',
+        paidParams(started.tradeNo, started.totalAmount),
+      );
+      await settled();
+
+      // Then
+      const orderNumber = await orderNumberOf(started.orderId);
+      const amount = `NT$${started.totalAmount.toLocaleString('en-US')}`;
+      expect(mailSpy).toHaveBeenCalledTimes(1);
+      const [to, , subject, html, , replyTo] = mailSpy.mock.calls[0];
+      expect(to).toBe(await emailOf(started.userId));
+      // 회신은 고객 자신이 아니라 상점(보낸 주소)으로 와야 한다
+      expect(replyTo).toBeNull();
+      expect(subject).toContain(orderNumber);
+      expect(html).toContain(orderNumber);
+      expect(html).toContain('信用卡');
+      expect(html).toContain(amount);
+      // 상품명은 이스케이프된다
+      expect(html).toContain('手霜 &lt;b&gt;50ml&lt;/b&gt;');
+      expect(html).not.toContain('<b>50ml</b>');
+      expect(linePushSpy).not.toHaveBeenCalled();
+    });
+
+    it('LINE 으로 가입한 회원이 LINE Pay 로 결제하면 LINE 메시지도 보낸다', async () => {
+      // Given
+      const started = await linePayStarted();
+      await linkLine(started.userId);
+      jest
+        .spyOn(app.get(ExternalLinePayService), 'confirm')
+        .mockResolvedValue(linePayResult('0000', 'Success.'));
+
+      // When
+      await request(app.getHttpServer()).get(
+        `/payment/linepay/confirm?transactionId=${TRANSACTION_ID}&orderId=${started.tradeNo}`,
+      );
+      await settled();
+
+      // Then
+      const orderNumber = await orderNumberOf(started.orderId);
+      const amount = `NT$${started.totalAmount.toLocaleString('en-US')}`;
+      expect(linePushSpy).toHaveBeenCalledTimes(1);
+      const [to, text] = linePushSpy.mock.calls[0];
+      expect(to).toBe('U1234567890abcdef');
+      expect(text).toContain('LINE Pay');
+      expect(text).toContain(orderNumber);
+      expect(text).toContain(amount);
+      expect(mailSpy).toHaveBeenCalledTimes(1);
+      expect(mailSpy.mock.calls[0][3]).toContain('LINE Pay');
+    });
+
+    it('결제 콜백이 다시 와도 알림은 한 번만 나간다', async () => {
+      // Given
+      const started = await ecpayStarted();
+      const params = paidParams(started.tradeNo, started.totalAmount);
+
+      // When
+      await ecpayPost('return', params);
+      await ecpayPost('return', params);
+      await settled();
+
+      // Then
+      expect(mailSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('메일·LINE 발송이 실패해도 결제는 PAID 로 남는다', async () => {
+      // Given
+      const started = await ecpayStarted();
+      await linkLine(started.userId);
+      mailSpy.mockRejectedValue(new Error('smtp down'));
+      linePushSpy.mockRejectedValue(new Error('LINE push failed: 400'));
+
+      // When
+      const res = await ecpayPost(
+        'return',
+        paidParams(started.tradeNo, started.totalAmount),
+      );
+      await settled();
+
+      // Then
+      expect(res.text).toBe('1|OK');
+      expect((await orderRow(started.orderId)).status).toBe('PAID');
+      expect(mailSpy).toHaveBeenCalledTimes(1);
+      expect(linePushSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('LINE 발송은 토큰이 없으면 건너뛰고, 있으면 Bearer 로 push API 를 부른다', async () => {
+      // Given
+      linePushSpy.mockRestore();
+      const line = app.get(ExternalLineMessageService, { strict: false });
+      const postSpy = jest
+        .spyOn(line['httpService'], 'post')
+        .mockReturnValue(of({ data: {} }) as never);
+
+      // When — 테스트 환경은 토큰이 비어 있다
+      const skipped = await line.pushText('U1', 'hello');
+
+      // Then
+      expect(skipped).toBe(false);
+      expect(postSpy).not.toHaveBeenCalled();
+
+      // When — 토큰이 있으면
+      const config = Configuration.getConfig();
+      jest
+        .spyOn(Configuration, 'getConfig')
+        .mockReturnValue({ ...config, LINE_MESSAGING_ACCESS_TOKEN: 'tok' });
+      const sent = await line.pushText('U1', 'hello');
+
+      // Then
+      expect(sent).toBe(true);
+      expect(postSpy).toHaveBeenCalledWith(
+        'https://api.line.me/v2/bot/message/push',
+        { to: 'U1', messages: [{ type: 'text', text: 'hello' }] },
+        { headers: { Authorization: 'Bearer tok' } },
+      );
     });
   });
 

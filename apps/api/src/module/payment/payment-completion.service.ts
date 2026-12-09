@@ -16,6 +16,7 @@ import { PaymentRepositoryService } from '@app/repository/service/payment.reposi
 import { Injectable, Logger } from '@nestjs/common';
 import { runOnTransactionCommit, Transactional } from 'typeorm-transactional';
 
+import { PaymentNoticeService } from './payment-notice.service';
 import { StockReservationService } from './stock-reservation.service';
 import { InvoiceIssueService } from '../invoice/invoice-issue.service';
 
@@ -61,6 +62,7 @@ export class PaymentCompletionService {
     private readonly cartRepositoryService: CartRepositoryService,
     private readonly stockReservationService: StockReservationService,
     private readonly invoiceIssueService: InvoiceIssueService,
+    private readonly paymentNoticeService: PaymentNoticeService,
   ) {}
 
   /**
@@ -113,7 +115,7 @@ export class PaymentCompletionService {
       paidAt: payment.paidAt,
     });
     await this.clearOrderedCartItems(order);
-    this.issueInvoiceAfterCommit(order.id);
+    this.afterPaidCommit(order.id, payment);
 
     return payment;
   }
@@ -121,9 +123,11 @@ export class PaymentCompletionService {
   /**
    * 대만 영업세법상 선결제 판매는 대금을 받은 시점에 발표를 발행해야 한다.
    * 커밋 뒤에 돌려 결제 확정이 발표 발행 실패에 끌려가지 않게 한다. 실패분은 배치가 다시 시도한다.
+   * 결제 완료 알림(메일·LINE)도 여기서 보낸다 — notifyPaid 는 던지지 않는다.
    */
-  private issueInvoiceAfterCommit(orderId: number) {
+  private afterPaidCommit(orderId: number, payment: PaymentEntity) {
     runOnTransactionCommit(() => {
+      void this.paymentNoticeService.notifyPaid(orderId, payment);
       this.invoiceIssueService
         .issueForOrder(orderId)
         .catch((error) =>
