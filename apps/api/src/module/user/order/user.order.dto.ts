@@ -16,6 +16,7 @@ import {
   getDeliveryStageLabel,
   getDeliveryStep,
   getOrderStatusLabel,
+  getPaymentMethodLabel,
   getReadyAt,
   isQuickCancelPeriod,
 } from '@app/repository/helper/order-status.helper';
@@ -552,6 +553,13 @@ export class GetUserOrderResponse {
   })
   paymentMethod?: PaymentMethod;
 
+  @ApiProperty({
+    description:
+      '화면에 보여줄 결제수단 이름 (Accept-Language 로 번역). paymentMethod 가 ECPAY 여도 고객이 결제창에서 고른 수단을 알면 그 이름이다 (信用卡 · ATM 轉帳 …). 결제 전이라 모르면 綠界 ECPay',
+    example: '信用卡',
+  })
+  paymentMethodLabel: string;
+
   @ApiProperty({ description: '상품 금액 합', example: 900 })
   totalProductAmount: number;
 
@@ -700,6 +708,7 @@ export class GetUserOrderResponse {
       deliveryStageLabel: getDeliveryStageLabel(entity.deliveryStage, language),
       deliveryStep: getDeliveryStep(entity.deliveryStage),
       paymentMethod: entity.paymentMethod,
+      paymentMethodLabel: this.toMethodLabel(entity, payment, language),
       totalProductAmount: entity.totalProductAmount,
       shippingFee: entity.shippingFeeApplied,
       isRemoteIsland: entity.isRemoteIsland,
@@ -727,6 +736,19 @@ export class GetUserOrderResponse {
       ),
       shipping: this.toShipping(entity),
     });
+  }
+
+  /** 결제를 시작하기 전(payment 없음)이면 주문에 고른 수단으로 이름을 정한다 */
+  private static toMethodLabel(
+    entity: OrderEntity,
+    payment?: PaymentEntity | null,
+    language?: LanguageCode,
+  ) {
+    return getPaymentMethodLabel(
+      payment?.method ?? entity.paymentMethod,
+      payment?.pgPaymentType,
+      language,
+    );
   }
 
   /** 처리자·PG 응답 같은 내부 값은 고객에게 주지 않는다 */

@@ -646,6 +646,32 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
       expect(await stockOf(orderedVariant)).toBe(8);
     });
 
+    it('주문 상세의 결제수단 이름 — 결제 전엔 綠界 ECPay, 카드로 결제하면 信用卡', async () => {
+      // Given
+      const started = await ecpayStarted();
+      const label = async () =>
+        (
+          await request(app.getHttpServer())
+            .get(`${ORDER_BASE}/${started.orderId}`)
+            .set('Authorization', `Bearer ${started.token}`)
+            .set('Accept-Language', 'zh-TW')
+        ).body.data;
+
+      // Then — 결제창에서 무엇을 고를지 아직 모른다
+      expect((await label()).paymentMethodLabel).toBe('綠界 ECPay');
+
+      // When
+      await ecpayPost(
+        'return',
+        paidParams(started.tradeNo, started.totalAmount),
+      );
+
+      // Then — paymentMethod 는 대행사(ECPAY) 그대로, 이름만 고객이 고른 수단
+      const detail = await label();
+      expect(detail.paymentMethod).toBe('ECPAY');
+      expect(detail.paymentMethodLabel).toBe('信用卡');
+    });
+
     it('결제가 확정되면 커밋 뒤에 전자발표를 발행한다', async () => {
       // Given
       const started = await ecpayStarted();
@@ -987,6 +1013,8 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
         .set('Authorization', `Bearer ${started.token}`);
       expect(detail.status).toBe(200);
       expect(detail.body.data.status).toBe('PAYMENT_WAITING');
+      // 언어 헤더가 없으면 한국어
+      expect(detail.body.data.paymentMethodLabel).toBe('ATM 이체');
       expect(detail.body.data.payment).toMatchObject({
         status: 'WAITING_DEPOSIT',
         pgPaymentType: 'ATM_LAND',

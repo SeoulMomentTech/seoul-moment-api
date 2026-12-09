@@ -2,7 +2,9 @@ import { formatTaipeiDateTime } from '@app/external/ecpay/ecpay.date';
 import { OrderShippingEntity } from '@app/repository/entity/order-shipping.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { PaymentEntity } from '@app/repository/entity/payment.entity';
-import { PaymentMethod, ShippingType } from '@app/repository/enum/order.enum';
+import { LanguageCode } from '@app/repository/enum/language.enum';
+import { ShippingType } from '@app/repository/enum/order.enum';
+import { getPaymentMethodLabel } from '@app/repository/helper/order-status.helper';
 
 import { escapeHtml } from './payment.html';
 
@@ -19,18 +21,13 @@ function paidTime(order: OrderEntity): string {
   return formatTaipeiDateTime(order.paidAt ?? new Date()).slice(0, 16);
 }
 
-/** 고객에게 보여줄 결제수단 이름. ECPay 는 PaymentType 접두사로 가른다 (Credit_CreditCard · ATM_TAISHIN …) */
-export function paymentMethodLabel(payment: PaidPayment): string {
-  const type = payment?.pgPaymentType ?? '';
-
-  if (payment?.method === PaymentMethod.LINE_PAY) return 'LINE Pay';
-  if (type.startsWith('Credit')) return '信用卡';
-  if (type.startsWith('WebATM')) return '網路 ATM';
-  if (type.startsWith('ATM')) return 'ATM 轉帳';
-  if (type.startsWith('CVS')) return '超商代碼繳費';
-  if (type.startsWith('BARCODE')) return '超商條碼繳費';
-
-  return '綠界 ECPay';
+/** 알림은 번체 중문 한 가지로 보낸다 */
+function paymentMethodLabel(payment: PaidPayment): string {
+  return getPaymentMethodLabel(
+    payment?.method,
+    payment?.pgPaymentType,
+    LanguageCode.TAIWAN,
+  );
 }
 
 export function buildPaidMailSubject(orderNumber: string): string {

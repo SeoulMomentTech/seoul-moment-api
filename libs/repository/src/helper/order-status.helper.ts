@@ -4,6 +4,7 @@ import {
   DeliveryStage,
   FulfillmentTimerState,
   OrderStatus,
+  PaymentMethod,
   PurchaseStatus,
 } from '../enum/order.enum';
 
@@ -111,6 +112,50 @@ const TIMER_STATE_LABEL: Record<FulfillmentTimerState, Labels> = {
 /** 모르는 언어는 한국어로 돌린다 (Accept-Language 가 비어도 응답은 나가야 한다) */
 function pick(labels: Labels, language?: LanguageCode): string {
   return labels[language] ?? labels[DEFAULT_LANGUAGE];
+}
+
+/** ECPay PaymentType 접두사 → 이름. 앞에서부터 맞춰 본다 (WebATM 이 ATM 보다 먼저) */
+const PG_PAYMENT_TYPE_LABEL: [string, Labels][] = [
+  ['Credit', { ko: '신용카드', en: 'Credit card', 'zh-TW': '信用卡' }],
+  ['WebATM', { ko: '웹 ATM', en: 'Web ATM', 'zh-TW': '網路 ATM' }],
+  ['ATM', { ko: 'ATM 이체', en: 'ATM transfer', 'zh-TW': 'ATM 轉帳' }],
+  [
+    'CVS',
+    {
+      ko: '편의점 코드 결제',
+      en: 'Convenience store code',
+      'zh-TW': '超商代碼繳費',
+    },
+  ],
+  [
+    'BARCODE',
+    {
+      ko: '편의점 바코드 결제',
+      en: 'Convenience store barcode',
+      'zh-TW': '超商條碼繳費',
+    },
+  ],
+];
+const ECPAY_LABEL: Labels = { ko: 'ECPay', en: 'ECPay', 'zh-TW': '綠界 ECPay' };
+
+/**
+ * 고객에게 보여줄 결제수단 이름. ECPAY 는 결제 대행사라서, 고객이 결제창에서 고른
+ * 수단(pgPaymentType: Credit_CreditCard · ATM_LAND …)을 알면 그 이름을 쓴다
+ */
+export function getPaymentMethodLabel(
+  method: PaymentMethod | null | undefined,
+  pgPaymentType: string | null | undefined,
+  language?: LanguageCode,
+): string {
+  if (method === PaymentMethod.LINE_PAY) {
+    return 'LINE Pay';
+  }
+
+  const found = PG_PAYMENT_TYPE_LABEL.find(([prefix]) =>
+    (pgPaymentType ?? '').startsWith(prefix),
+  );
+
+  return pick(found?.[1] ?? ECPAY_LABEL, language);
 }
 
 export function getDeliveryStageLabel(
