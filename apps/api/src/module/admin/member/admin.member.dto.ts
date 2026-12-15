@@ -6,6 +6,7 @@ import {
 import { CartItemEntity } from '@app/repository/entity/cart-item.entity';
 import { MultilingualTextEntity } from '@app/repository/entity/multilingual-text.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
+import { PaymentEntity } from '@app/repository/entity/payment.entity';
 import { ProductItemEntity } from '@app/repository/entity/product-item.entity';
 import { UserEntity } from '@app/repository/entity/user.entity';
 import { UserRecentEntity } from '@app/repository/entity/user.recent.entity';
@@ -23,6 +24,7 @@ import { plainToInstance, Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsOptional, Matches } from 'class-validator';
 
 import { MultilingualFieldDto } from '../../dto/multilingual.dto';
+import { GetAdminPaymentAttemptResponse } from '../../payment/payment.dto';
 import { ListFilterDto, ListSimpleFilterDto } from '../admin.dto';
 
 /** `YYYY-MM-DD` 만 받는다. 시각까지 받으면 타임존 해석이 갈린다 */
@@ -556,7 +558,7 @@ export class GetAdminMemberOrderListResponse {
 
   @ApiProperty({
     description: '주문번호',
-    example: 'SM-20260908-000481',
+    example: 'SM26121448203957',
     nullable: true,
   })
   orderNumber: string | null;
@@ -600,8 +602,28 @@ export class GetAdminMemberOrderListResponse {
   })
   createDate: Date;
 
-  static from(order: OrderEntity): GetAdminMemberOrderListResponse {
+  @ApiPropertyOptional({
+    description: '고객이 취소·계약해제를 접수한 시각. 접수하지 않았으면 null',
+    nullable: true,
+  })
+  cancellationRequestedAt: Date | null;
+
+  @ApiProperty({
+    description:
+      '결제 시도 이력 (오래된 순). 실패 후 다시 결제해 성공했으면 주문은 1건, 시도는 2건이다',
+    type: [GetAdminPaymentAttemptResponse],
+  })
+  payments: GetAdminPaymentAttemptResponse[];
+
+  static from(
+    order: OrderEntity,
+    payments: PaymentEntity[],
+  ): GetAdminMemberOrderListResponse {
     return plainToInstance(GetAdminMemberOrderListResponse, {
+      cancellationRequestedAt: order.cancellationRequestedAt ?? null,
+      payments: payments.map((payment) =>
+        GetAdminPaymentAttemptResponse.toAttempt(payment),
+      ),
       id: order.id,
       orderNumber: order.orderNumber ?? null,
       status: order.status,

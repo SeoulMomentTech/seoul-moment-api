@@ -122,7 +122,7 @@ dev 서버 + ECPay stage(공용 테스트 상점) + LINE Pay sandbox 로 실제 
 | `GET /user/order/:id` — 주문 상세 | 〃 |
 | `OrderStatus`: `PENDING` · `PAYMENT_WAITING` · `PAID` · `CANCELED` · `FAILED` (정의만, 전이 로직 없음) | `libs/repository/src/enum/order.enum.ts` |
 | `PaymentMethod`: `LINE_PAY` · `ECPAY` — `order.payment_method` 에 저장 | 〃 |
-| 주문번호 `SM-yyyyMMdd-000481` (`OrderEntity.buildOrderNumber`, **하이픈 포함**) | `libs/repository/src/entity/order.entity.ts` |
+| 주문번호 `SM` + `yyMMdd` + 난수 8자리 (`OrderEntity.buildOrderNumber`) | `libs/repository/src/entity/order.entity.ts` |
 | `@nestjs/schedule` 설치돼 있음 (**아직 아무 데서도 안 씀**) | `package.json` |
 | `bodyParser.urlencoded` 전역 적용 — ECPay 콜백(form POST) 파싱 가능 | `apps/api/src/main.ts` |
 | TypeORM `synchronize: true` — **prod 포함 전 환경** | `libs/database/src/database.service.ts` |
@@ -194,11 +194,12 @@ dev 서버 + ECPay stage(공용 테스트 상점) + LINE Pay sandbox 로 실제 
 | `CANCELED` | 사용자가 결제창에서 취소 |
 | `EXPIRED` | 입금 기한 경과 / 승인 후 확정 안 됨 |
 
-**`merchant_trade_no` 만드는 법** — 주문번호 `SM-20260903-000481` 은 하이픈이 있어 그대로 못 쓴다.
+**`merchant_trade_no` 만드는 법** — 결제 시도마다 새 번호라 주문번호를 그대로 못 쓴다.
 
-- 운영: `SM` + `payment.id` 12자리 0패딩 → 14자 (예: `SM000000001234`). id 기반이라 충돌이 없다.
-- local · dev · test: 공개 테스트 상점은 남과 같이 쓰므로 번호가 겹친다.
-  환경 접두사 + epoch초 + `payment.id` 끝 4자리처럼 시간을 섞는다 (20자 이하 유지).
+- 모든 환경: 환경 접두사 + 대만 날짜 `yyMMdd` + 난수 10자리 (예: `SM2612144820395716`, 20자 이하).
+  순번이 드러나지 않게 id 를 쓰지 않는다 (2026-12 변경. 그 전 운영 번호는 `SM` + `payment.id` 12자리).
+- 주문번호도 같은 이유로 `SM` + 대만 날짜 `yyMMdd` + 난수 8자리 (예: `SM26121448203957`).
+  2026-12 이전 주문은 `SM-20260903-000481` 형식 그대로다.
 - 접두사 규칙은 config(`PAYMENT_TRADE_NO_PREFIX` 등)로 환경별로 나눈다.
 
 **`payment_event` 테이블 (권장)** — 콜백 · PG API 응답을 append-only 로 쌓는다.
@@ -421,7 +422,7 @@ Request API 본문
 {
   "amount": 1360,                 // order.total_amount
   "currency": "TWD",
-  "orderId": "SM000000001234",    // payment.merchant_trade_no
+  "orderId": "SM2612144820395716",    // payment.merchant_trade_no
   "packages": [{
     "id": "1",
     "amount": 1360,               // products 합 = amount 가 되도록

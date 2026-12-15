@@ -15,6 +15,7 @@ import {
   createLinePaySignature,
   parseLinePayJson,
 } from '@app/external/linepay/linepay.signature';
+import { OrderEntity } from '@app/repository/entity/order.entity';
 import { createHmac } from 'crypto';
 
 import { toCallbackParams } from '../apps/api/src/module/payment/ecpay-payment.service';
@@ -208,22 +209,31 @@ describe('결제 순수 함수', () => {
   });
 
   describe('거래번호', () => {
-    it('운영은 접두사 + id 12자리', () => {
-      expect(buildMerchantTradeNo('SM', 1234, true)).toBe('SM000000001234');
-    });
+    const day = new Date('2026-12-14T03:00:00Z');
 
-    it('그 밖에는 시각을 섞어 공용 테스트 상점에서 남의 번호와 겹치지 않는다', () => {
+    it('접두사 + 날짜 6자리 + 난수 10자리 — 순번이 드러나지 않는다', () => {
       // When
-      const a = buildMerchantTradeNo('SD', 1, false, 1_700_000_000_000);
-      const b = buildMerchantTradeNo('SD', 1, false, 1_700_000_000_001);
+      const a = buildMerchantTradeNo('SM', day);
+      const b = buildMerchantTradeNo('SM', day);
 
       // Then
+      expect(a).toMatch(/^SM261214\d{10}$/);
       expect(a).not.toBe(b);
-      expect(a).toMatch(/^[A-Za-z0-9]{1,20}$/);
+    });
+
+    it('접두사는 4자까지만 써서 ECPay 한도 20자를 넘지 않는다', () => {
+      expect(buildMerchantTradeNo('SEOUL', day)).toMatch(/^SEOU261214\d{10}$/);
     });
 
     it('접두사의 영숫자 아닌 문자는 지운다', () => {
-      expect(buildMerchantTradeNo('S-M', 1, true)).toBe('SM000000000001');
+      expect(buildMerchantTradeNo('S-M', day)).toMatch(/^SM261214\d{10}$/);
+    });
+
+    it('날짜는 대만 날짜다 — UTC 20시는 대만의 다음 날', () => {
+      const lateUtc = new Date('2026-12-14T20:00:00Z');
+
+      expect(buildMerchantTradeNo('SM', lateUtc)).toMatch(/^SM261215/);
+      expect(OrderEntity.buildOrderNumber(lateUtc)).toMatch(/^SM261215\d{8}$/);
     });
   });
 });

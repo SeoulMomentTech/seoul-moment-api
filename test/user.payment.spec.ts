@@ -18,6 +18,7 @@ import { of } from 'rxjs';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 
+import { getAdminToken } from './setup/auth.helper';
 import { getDataSource, truncateTables } from './setup/db.helper';
 import { closeTestApp, getTestApp } from './setup/test-app';
 import { InvoiceIssueService } from '../apps/api/src/module/invoice/invoice-issue.service';
@@ -476,6 +477,53 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
       expect(await stockOf(started.variantId)).toBe(8);
     });
 
+    it('다시 결제해 성공하면 고객 주문은 1건, 관리자 시도 이력은 2건이다', async () => {
+      // Given — 첫 시도를 두고 다시 결제해 두 번째 시도로 결제한다
+      const started = await ecpayStarted();
+      const retry = await startPayment(started.token, started.orderId);
+      const second = await paymentRow(retry.body.data.paymentId);
+      await ecpayPost(
+        'return',
+        paidParams(second.merchant_trade_no, started.totalAmount),
+      );
+      const adminGet = async (path: string) =>
+        request(app.getHttpServer())
+          .get(path)
+          .set('Authorization', `Bearer ${await getAdminToken(app)}`);
+
+      // When
+      const mine = await request(app.getHttpServer())
+        .get(ORDER_BASE)
+        .set('Authorization', `Bearer ${started.token}`);
+      const detail = await adminGet(`/admin/order/${started.orderId}`);
+      const member = await adminGet(`/admin/member/${started.userId}/order`);
+      const found = await adminGet(
+        `/admin/order?search=${second.merchant_trade_no}`,
+      );
+
+      // Then — 거래번호는 순번이 아니라 날짜 + 난수
+      expect(mine.body.data.total).toBe(1);
+      expect(second.merchant_trade_no).toMatch(/^[A-Z]{2,4}\d{16}$/);
+      expect(second.merchant_trade_no).not.toBe(started.tradeNo);
+
+      for (const payments of [
+        detail.body.data.payments,
+        member.body.data.list[0].payments,
+      ]) {
+        expect(payments.map((p: any) => [p.status, p.failureCode])).toEqual([
+          ['CANCELED', 'SUPERSEDED'],
+          ['PAID', null],
+        ]);
+        expect(payments[1].merchantTradeNo).toBe(second.merchant_trade_no);
+      }
+      expect(detail.body.data.order.payment.paymentId).toBe(second.id);
+
+      // PG 영수증의 거래번호만 받아도 관리자가 주문을 찾는다
+      expect(found.body.data.list.map((o: any) => o.orderId)).toEqual([
+        started.orderId,
+      ]);
+    });
+
     it('마지막 1개를 두 명이 동시에 결제하면 한 명만 성공한다', async () => {
       // Given
       const variantId = await createVariant(1);
@@ -646,7 +694,7 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
       expect(await stockOf(orderedVariant)).toBe(8);
     });
 
-    it('주문 상세의 결제수단 이름 — 결제 전엔 綠界 ECPay, 카드로 결제하면 信用卡', async () => {
+    it('주문 상세의 결제수단 이름 — 결제 전엔 ECPay, 카드로 결제하면 ECPay (信用卡)', async () => {
       // Given
       const started = await ecpayStarted();
       const label = async () =>
@@ -658,7 +706,7 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
         ).body.data;
 
       // Then — 결제창에서 무엇을 고를지 아직 모른다
-      expect((await label()).paymentMethodLabel).toBe('綠界 ECPay');
+      expect((await label()).paymentMethodLabel).toBe('ECPay');
 
       // When
       await ecpayPost(
@@ -669,7 +717,7 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
       // Then — paymentMethod 는 대행사(ECPAY) 그대로, 이름만 고객이 고른 수단
       const detail = await label();
       expect(detail.paymentMethod).toBe('ECPAY');
-      expect(detail.paymentMethodLabel).toBe('信用卡');
+      expect(detail.paymentMethodLabel).toBe('ECPay (信用卡)');
     });
 
     it('결제가 확정되면 커밋 뒤에 전자발표를 발행한다', async () => {
@@ -1014,7 +1062,7 @@ describe('결제 (E2E) — ECPay · LINE Pay', () => {
       expect(detail.status).toBe(200);
       expect(detail.body.data.status).toBe('PAYMENT_WAITING');
       // 언어 헤더가 없으면 한국어
-      expect(detail.body.data.paymentMethodLabel).toBe('ATM 이체');
+      expect(detail.body.data.paymentMethodLabel).toBe('ECPay (ATM 이체)');
       expect(detail.body.data.payment).toMatchObject({
         status: 'WAITING_DEPOSIT',
         pgPaymentType: 'ATM_LAND',

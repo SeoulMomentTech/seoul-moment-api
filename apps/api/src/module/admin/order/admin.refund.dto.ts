@@ -213,7 +213,7 @@ export class GetAdminInvoiceAdjustmentResponse {
 }
 
 export class GetAdminRefundListItemResponse extends GetAdminRefundResponse {
-  @ApiPropertyOptional({ example: 'SM-20261123-000481', nullable: true })
+  @ApiPropertyOptional({ example: 'SM26121448203957', nullable: true })
   orderNumber: string | null;
 
   @ApiPropertyOptional({ description: '받는 분', nullable: true })

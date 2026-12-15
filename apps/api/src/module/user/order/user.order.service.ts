@@ -191,10 +191,19 @@ export class UserOrderService {
     );
   }
 
-  /**
-   * 주문번호는 id 로 만들기 때문에 INSERT 가 끝나야 확정된다.
-   * 같은 트랜잭션 안에서 UPDATE 로 채우므로 중간 상태가 밖으로 새지 않는다.
-   */
+  /** 난수라 겹칠 수 있다. 빈 번호가 나올 때까지 다시 뽑는다 (동시 충돌은 UNIQUE 가 막는다) */
+  private async newOrderNumber(): Promise<string> {
+    for (;;) {
+      const orderNumber = OrderEntity.buildOrderNumber(new Date());
+
+      if (
+        !(await this.orderRepositoryService.existsByOrderNumber(orderNumber))
+      ) {
+        return orderNumber;
+      }
+    }
+  }
+
   private async persistOrder(
     userId: number,
     dto: PostUserOrderRequest,
@@ -203,6 +212,7 @@ export class UserOrderService {
   ): Promise<OrderEntity> {
     const order = await this.orderRepositoryService.saveOrder(
       plainToInstance(OrderEntity, {
+        orderNumber: await this.newOrderNumber(),
         userId,
         status: OrderStatus.PENDING,
         totalProductAmount: amount.totalProductAmount,
@@ -215,20 +225,12 @@ export class UserOrderService {
       }),
     );
 
-    const orderNumber = OrderEntity.buildOrderNumber(
-      order.id,
-      order.createDate ?? new Date(),
-    );
-
-    await this.orderRepositoryService.updateOrderNumber(order.id, orderNumber);
     await this.orderRepositoryService.saveShipping(
       plainToInstance(OrderShippingEntity, {
         orderId: order.id,
         ...shipping,
       }),
     );
-
-    order.orderNumber = orderNumber;
 
     return order;
   }

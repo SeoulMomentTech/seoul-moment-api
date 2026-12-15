@@ -1,3 +1,4 @@
+import { randomInt } from 'crypto';
 import {
   Column,
   Entity,
@@ -45,7 +46,7 @@ export class OrderEntity extends CommonEntity {
     nullable: true,
     unique: true,
     comment:
-      '주문번호 (SM-20260903-000481). INSERT 후 같은 트랜잭션에서 채운다',
+      '주문번호 (SM26121448203957). 2026-12 이전 주문은 SM-20260903-000481 형식',
   })
   orderNumber: string;
 
@@ -248,12 +249,16 @@ export class OrderEntity extends CommonEntity {
   })
   invoice: OrderInvoiceEntity;
 
-  /** SM-{yyyyMMdd}-{id 6자리 0패딩}. id 기반이라 충돌이 구조적으로 불가능하다 */
-  static buildOrderNumber(id: number, baseDate: Date): string {
-    const yyyy = baseDate.getUTCFullYear();
-    const mm = String(baseDate.getUTCMonth() + 1).padStart(2, '0');
-    const dd = String(baseDate.getUTCDate()).padStart(2, '0');
+  /**
+   * SM{yyMMdd}{난수 8자리}. 순번이 드러나지 않게 id 를 쓰지 않는다. 날짜는 대만 날짜다.
+   * 난수라 겹칠 수 있으니 쓰는 쪽이 빈 번호인지 확인한다.
+   */
+  static buildOrderNumber(baseDate: Date): string {
+    const yymmdd = new Date(baseDate.getTime() + 8 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(2, 10)
+      .replace(/-/g, '');
 
-    return `SM-${yyyy}${mm}${dd}-${String(id).padStart(6, '0')}`;
+    return `SM${yymmdd}${String(randomInt(1e8)).padStart(8, '0')}`;
   }
 }

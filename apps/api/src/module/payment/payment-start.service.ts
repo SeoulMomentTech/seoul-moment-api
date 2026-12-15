@@ -1,7 +1,6 @@
 import { ServiceErrorCode } from '@app/common/exception/dto/exception.dto';
 import { ServiceError } from '@app/common/exception/service.error';
 import { Configuration } from '@app/config/configuration';
-import { SupportEnv } from '@app/config/enum/config.enum';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { PaymentEntity } from '@app/repository/entity/payment.entity';
 import { LanguageCode } from '@app/repository/enum/language.enum';
@@ -69,23 +68,15 @@ export class PaymentStartService {
         orderId: order.id,
         method: order.paymentMethod,
         status: PaymentStatus.READY,
+        merchantTradeNo: buildMerchantTradeNo(
+          Configuration.getConfig().PAYMENT_TRADE_NO_PREFIX,
+        ),
         amount: order.totalAmount,
         accessToken: createPaymentAccessToken(),
         locale: language ?? null,
         // READY 로 남은 시도를 배치가 찾을 수 있게 만든 시각을 둔다 (PG 로 넘기면 다시 찍는다)
         requestedAt: new Date(),
       }),
-    );
-
-    const config = Configuration.getConfig();
-    payment.merchantTradeNo = buildMerchantTradeNo(
-      config.PAYMENT_TRADE_NO_PREFIX,
-      payment.id,
-      config.NODE_ENV === SupportEnv.PROD,
-    );
-    await this.paymentRepositoryService.updateMerchantTradeNo(
-      payment.id,
-      payment.merchantTradeNo,
     );
 
     // ECPay 는 여기서 바로 결제창으로 넘긴다. LINE Pay 는 요청이 성공해야 REQUESTED 다

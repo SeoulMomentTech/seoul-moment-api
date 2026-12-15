@@ -95,6 +95,36 @@ export class GetOrderPaymentResponse {
   }
 }
 
+/** 관리자용 결제 시도 1건. 재결제하면 한 주문에 여러 건이 쌓인다 */
+export class GetAdminPaymentAttemptResponse extends GetOrderPaymentResponse {
+  @ApiPropertyOptional({
+    description:
+      'PG 에 보낸 거래번호 (ECPay MerchantTradeNo · LINE Pay orderId)',
+    example: 'SM2612144820395716',
+    nullable: true,
+  })
+  merchantTradeNo: string | null;
+
+  @ApiPropertyOptional({ description: '결제를 시작한 시각', nullable: true })
+  requestedAt: Date | null;
+
+  @ApiPropertyOptional({
+    description:
+      '실패 사유 문구 (PG 응답). failureCode 가 SUPERSEDED 면 고객이 다시 결제를 눌러 밀려난 시도다',
+    nullable: true,
+  })
+  failureMessage: string | null;
+
+  static toAttempt(payment: PaymentEntity) {
+    return {
+      ...GetOrderPaymentResponse.from(payment),
+      merchantTradeNo: payment.merchantTradeNo ?? null,
+      requestedAt: payment.requestedAt ?? null,
+      failureMessage: payment.failureMessage ?? null,
+    };
+  }
+}
+
 export class PostUserPaymentResponse {
   @ApiProperty({ description: '결제 시도 ID', example: 12 })
   paymentId: number;
@@ -167,7 +197,7 @@ export class GetPaymentResultResponse {
   @ApiProperty({ description: '주문 ID', example: 481 })
   orderId: number;
 
-  @ApiProperty({ description: '주문번호', example: 'SM-20260903-000481' })
+  @ApiProperty({ description: '주문번호', example: 'SM26121448203957' })
   orderNumber: string;
 
   @ApiProperty({

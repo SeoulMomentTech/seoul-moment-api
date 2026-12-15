@@ -9,6 +9,7 @@ import { LanguageCode } from '@app/repository/enum/language.enum';
 import { AdminMemberRepositoryService } from '@app/repository/service/admin-member.repository.service';
 import { CartRepositoryService } from '@app/repository/service/cart.repository.service';
 import { LanguageRepositoryService } from '@app/repository/service/language.repository.service';
+import { PaymentRepositoryService } from '@app/repository/service/payment.repository.service';
 import { UserRecentRepositoryService } from '@app/repository/service/user.recent.repository.service';
 import { Injectable } from '@nestjs/common';
 
@@ -37,6 +38,7 @@ export class AdminMemberService {
     private readonly cartRepositoryService: CartRepositoryService,
     private readonly userRecentRepositoryService: UserRecentRepositoryService,
     private readonly languageRepositoryService: LanguageRepositoryService,
+    private readonly paymentRepositoryService: PaymentRepositoryService,
     private readonly userWithdrawService: UserWithdrawService,
   ) {}
 
@@ -130,8 +132,17 @@ export class AdminMemberService {
         query.sort,
       );
 
+    const payments = await this.paymentRepositoryService.findByOrderIds(
+      orders.map((order) => order.id),
+    );
+
     return [
-      orders.map((order) => GetAdminMemberOrderListResponse.from(order)),
+      orders.map((order) =>
+        GetAdminMemberOrderListResponse.from(
+          order,
+          payments.filter((payment) => payment.orderId === order.id),
+        ),
+      ),
       total,
     ];
   }

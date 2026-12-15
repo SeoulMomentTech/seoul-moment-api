@@ -64,9 +64,12 @@ export class OrderRepositoryService {
     return this.orderRepository.save(entity);
   }
 
-  /** 주문번호는 id 로 만들므로 INSERT 이후에야 확정된다 (같은 트랜잭션 안) */
-  async updateOrderNumber(id: number, orderNumber: string) {
-    return this.orderRepository.update({ id }, { orderNumber });
+  /** UNIQUE 는 지운 주문도 세므로 같이 본다 */
+  async existsByOrderNumber(orderNumber: string): Promise<boolean> {
+    return this.orderRepository.exists({
+      where: { orderNumber },
+      withDeleted: true,
+    });
   }
 
   async saveItems(entities: OrderItemEntity[]): Promise<OrderItemEntity[]> {
@@ -246,7 +249,7 @@ export class OrderRepositoryService {
   }
 
   /**
-   * 고객 주문 목록. 대표 상품 1건만 쓰지만 items 를 같이 읽는다 (페이지 크기가 작다).
+   * 고객 주문 목록. 상품을 전부 펼쳐 보여 주므로 items 를 같이 읽는다 (페이지 크기가 작다).
    * create_date 가 timezone 없는 UTC 벽시계라 기간은 DB 시각으로 자른다.
    */
   async findPageByUserId(
@@ -330,7 +333,10 @@ export class OrderRepositoryService {
       qb.andWhere(
         `(o.order_number ILIKE :kw OR s.recipient_name ILIKE :kw OR EXISTS (
            SELECT 1 FROM order_item oi
-           WHERE oi.order_id = o.id AND oi.product_name_snapshot ILIKE :kw))`,
+           WHERE oi.order_id = o.id AND oi.product_name_snapshot ILIKE :kw)
+         OR EXISTS (
+           SELECT 1 FROM payment p
+           WHERE p.order_id = o.id AND p.merchant_trade_no ILIKE :kw))`,
         { kw: `%${query.keyword.replace(/[%_\\]/g, '\\$&')}%` },
       );
     }

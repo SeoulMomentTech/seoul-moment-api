@@ -135,7 +135,7 @@ export class GetAdminShipmentOrderResponse {
   @ApiProperty({ example: 481 })
   orderId: number;
 
-  @ApiProperty({ example: 'SM-20261123-000481' })
+  @ApiProperty({ example: 'SM26121448203957' })
   orderNumber: string;
 
   @ApiPropertyOptional({ description: '받는 분', nullable: true })

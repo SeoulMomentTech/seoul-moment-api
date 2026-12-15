@@ -515,6 +515,15 @@ describe('주문 현황·발주 (E2E)', () => {
         ids[0],
       ]);
       expect(first.body.data.list[0].itemCount).toBe(2);
+
+      // 목록에서 상품을 전부 펼쳐 보여 준다 — 상품명·옵션·수량·개당 가격
+      const [line, other] = first.body.data.list[0].items;
+      expect(other.orderItemId).toBeGreaterThan(line.orderItemId);
+      expect(line.productName).toBe(
+        first.body.data.list[0].representativeProductName,
+      );
+      expect(line.quantity).toBeGreaterThan(0);
+      expect(line.unitDiscountPrice).toBeGreaterThan(0);
     });
 
     it('로그인하지 않으면 401 이다', async () => {

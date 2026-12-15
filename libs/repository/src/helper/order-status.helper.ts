@@ -136,11 +136,11 @@ const PG_PAYMENT_TYPE_LABEL: [string, Labels][] = [
     },
   ],
 ];
-const ECPAY_LABEL: Labels = { ko: 'ECPay', en: 'ECPay', 'zh-TW': '綠界 ECPay' };
 
 /**
  * 고객에게 보여줄 결제수단 이름. ECPAY 는 결제 대행사라서, 고객이 결제창에서 고른
- * 수단(pgPaymentType: Credit_CreditCard · ATM_LAND …)을 알면 그 이름을 쓴다
+ * 수단(pgPaymentType: Credit_CreditCard · ATM_LAND …)을 PG 가 알려 줬을 때만 괄호로
+ * 붙인다 — ECPay (信用卡). 결제 전이라 모르면 ECPay 만 쓴다
  */
 export function getPaymentMethodLabel(
   method: PaymentMethod | null | undefined,
@@ -155,7 +155,7 @@ export function getPaymentMethodLabel(
     (pgPaymentType ?? '').startsWith(prefix),
   );
 
-  return pick(found?.[1] ?? ECPAY_LABEL, language);
+  return found ? `ECPay (${pick(found[1], language)})` : 'ECPay';
 }
 
 export function getDeliveryStageLabel(

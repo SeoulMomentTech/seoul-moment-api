@@ -111,8 +111,8 @@ export class AdminOrderService {
       );
     }
 
-    const [payment, shipments, events, refunds] = await Promise.all([
-      this.paymentRepositoryService.findLatestByOrderId(order.id),
+    const [payments, shipments, events, refunds] = await Promise.all([
+      this.paymentRepositoryService.findByOrderIds([order.id]),
       this.shipmentRepositoryService.findByOrderId(order.id),
       this.orderRepositoryService.findEventsByOrderId(order.id),
       this.refundRepositoryService.findAllByOrderId(order.id),
@@ -120,7 +120,7 @@ export class AdminOrderService {
 
     return GetAdminOrderDetailResponse.from(
       order,
-      payment,
+      payments,
       new Date(),
       language,
       { shipments, events, refunds },

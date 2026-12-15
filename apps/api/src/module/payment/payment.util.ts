@@ -1,28 +1,26 @@
-import { randomBytes } from 'crypto';
+import { randomBytes, randomInt } from 'crypto';
 
 /**
  * 결제 시도 거래번호. ECPay MerchantTradeNo 제약(영숫자, 20자 이하, 재사용 불가)을 따른다.
  *
- * - 운영: 접두사 + payment.id 12자리 0패딩 (예: SM000000001234). id 기반이라 충돌이 없다.
- * - 그 밖: ECPay 공개 테스트 상점은 전 세계 개발자가 같이 쓰므로 id 만으로는 남의 번호와
- *   겹친다. 밀리초 시각(36진수)을 섞는다. 예: SD + MH2K3J4L + 000123 → 16자
+ * 접두사 + yyMMdd(대만 날짜) + 난수 10자리 (예: SM2612144820395716). 순번이 드러나지 않게
+ * id 를 쓰지 않는다. ECPay 공개 테스트 상점은 전 세계 개발자가 같이 쓰지만 난수라 남의 번호와도
+ * 겹치지 않는다.
+ *
+ * shortcut: 하루 100억 칸이라 겹치는지 확인하지 않는다. 겹치면 UNIQUE 가 막아 결제 시작이
+ * 한 번 실패하고 다시 누르면 된다. 하루 결제 시도가 수만 건을 넘으면 빈 번호 확인을 넣는다.
  */
 export function buildMerchantTradeNo(
   prefix: string,
-  paymentId: number,
-  isProd: boolean,
-  now: number = Date.now(),
+  now: Date = new Date(),
 ): string {
   const safePrefix = prefix.replace(/[^A-Za-z0-9]/g, '').slice(0, 4) || 'SM';
+  const yymmdd = new Date(now.getTime() + 8 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(2, 10)
+    .replace(/-/g, '');
 
-  if (isProd) {
-    return `${safePrefix}${String(paymentId).padStart(12, '0')}`;
-  }
-
-  const time = now.toString(36).toUpperCase();
-  const tail = String(paymentId % 1_000_000).padStart(6, '0');
-
-  return `${safePrefix}${time}${tail}`.slice(0, 20);
+  return `${safePrefix}${yymmdd}${String(randomInt(1e10)).padStart(10, '0')}`;
 }
 
 /** handoff · 결과 페이지용 토큰. URL 경로에 그대로 들어가도록 base64url 로 만든다 */

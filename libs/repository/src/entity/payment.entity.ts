@@ -57,7 +57,7 @@ export class PaymentEntity extends CommonEntity {
     nullable: true,
     unique: true,
     comment:
-      '우리 쪽 거래번호. ECPay MerchantTradeNo · LINE Pay orderId 로 같이 쓴다 (영숫자 20자 이하). INSERT 후 같은 트랜잭션에서 채운다',
+      '우리 쪽 거래번호. ECPay MerchantTradeNo · LINE Pay orderId 로 같이 쓴다 (영숫자 20자 이하)',
   })
   merchantTradeNo: string;
 

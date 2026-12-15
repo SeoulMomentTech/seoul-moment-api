@@ -388,7 +388,7 @@ export class PostUserOrderResponse {
   @ApiProperty({ description: '주문 ID', example: 481 })
   orderId: number;
 
-  @ApiProperty({ description: '주문번호', example: 'SM-20260903-000481' })
+  @ApiProperty({ description: '주문번호', example: 'SM26121448203957' })
   orderNumber: string;
 
   @ApiProperty({ description: '최종 결제 금액', example: 960 })
@@ -536,7 +536,7 @@ export class GetUserOrderResponse {
   @ApiProperty({ description: '주문 ID', example: 481 })
   orderId: number;
 
-  @ApiProperty({ description: '주문번호', example: 'SM-20260903-000481' })
+  @ApiProperty({ description: '주문번호', example: 'SM26121448203957' })
   orderNumber: string;
 
   @ApiProperty({
@@ -555,8 +555,8 @@ export class GetUserOrderResponse {
 
   @ApiProperty({
     description:
-      '화면에 보여줄 결제수단 이름 (Accept-Language 로 번역). paymentMethod 가 ECPAY 여도 고객이 결제창에서 고른 수단을 알면 그 이름이다 (信用卡 · ATM 轉帳 …). 결제 전이라 모르면 綠界 ECPay',
-    example: '信用卡',
+      '화면에 보여줄 결제수단 이름 (Accept-Language 로 번역). paymentMethod 가 ECPAY 여도 고객이 결제창에서 고른 수단을 알면 괄호로 붙인다 (ECPay (信用卡) · ECPay (ATM 轉帳) …). 결제 전이라 모르면 ECPay',
+    example: 'ECPay (信用卡)',
   })
   paymentMethodLabel: string;
 
@@ -844,7 +844,7 @@ export class GetUserOrderListItemResponse {
   @ApiProperty({ description: '주문 ID', example: 481 })
   orderId: number;
 
-  @ApiProperty({ description: '주문번호', example: 'SM-20260903-000481' })
+  @ApiProperty({ description: '주문번호', example: 'SM26121448203957' })
   orderNumber: string;
 
   @ApiProperty({ description: '주문 일시' })
@@ -903,6 +903,13 @@ export class GetUserOrderListItemResponse {
   })
   itemCount: number;
 
+  @ApiProperty({
+    description:
+      '주문 상품 전부 (담은 순). 목록에서 처음부터 모두 펼쳐 보여 준다. 개당 가격은 unitDiscountPrice',
+    type: [GetUserOrderItemResponse],
+  })
+  items: GetUserOrderItemResponse[];
+
   static from(entity: OrderEntity, language?: LanguageCode) {
     const first = entity.items?.[0];
 
@@ -923,6 +930,9 @@ export class GetUserOrderListItemResponse {
       representativeImageUrl: first?.imageUrlSnapshot ?? null,
       representativeOptionText: first?.optionTextSnapshot ?? null,
       itemCount: entity.items?.length ?? 0,
+      items: (entity.items ?? []).map((item) =>
+        GetUserOrderItemResponse.from(item),
+      ),
     });
   }
 }

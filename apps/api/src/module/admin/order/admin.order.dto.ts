@@ -43,6 +43,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { GetAdminPaymentAttemptResponse } from '../../payment/payment.dto';
 import { GetUserOrderResponse } from '../../user/order/user.order.dto';
 import { ListFilterDto } from '../admin.dto';
 import {
@@ -147,7 +148,7 @@ export class GetAdminOrderListItemResponse {
   @ApiProperty({ example: 481 })
   orderId: number;
 
-  @ApiProperty({ example: 'SM-20260903-000481' })
+  @ApiProperty({ example: 'SM26121448203957' })
   orderNumber: string;
 
   @ApiPropertyOptional({ description: '결제 완료 시각', nullable: true })
@@ -388,9 +389,16 @@ export class GetAdminOrderDetailResponse {
   })
   invoiceAdjustment: GetAdminInvoiceAdjustmentResponse | null;
 
+  @ApiProperty({
+    description:
+      '결제 시도 이력 (오래된 순). 실패 후 다시 결제해 성공했으면 2건이다. order.payment 는 이 중 마지막 시도',
+    type: [GetAdminPaymentAttemptResponse],
+  })
+  payments: GetAdminPaymentAttemptResponse[];
+
   static from(
     order: OrderEntity,
-    payment: PaymentEntity | null,
+    payments: PaymentEntity[],
     now: Date,
     language?: LanguageCode,
     extra: {
@@ -400,8 +408,12 @@ export class GetAdminOrderDetailResponse {
     } = {},
   ) {
     const { shipments = [], events = [], refunds = [] } = extra;
+    const payment = payments[payments.length - 1] ?? null;
 
     return plainToInstance(this, {
+      payments: payments.map((attempt) =>
+        GetAdminPaymentAttemptResponse.toAttempt(attempt),
+      ),
       delivery: this.toDelivery(order, shipments, language),
       cancellation: this.toCancellation(order),
       ...this.toRefunds(order, refunds),

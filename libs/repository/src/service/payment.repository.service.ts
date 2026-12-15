@@ -27,11 +27,6 @@ export class PaymentRepositoryService {
     return this.paymentRepository.save(entity);
   }
 
-  /** 거래번호는 id 로 만들므로 INSERT 이후에야 확정된다 (같은 트랜잭션 안) */
-  async updateMerchantTradeNo(id: number, merchantTradeNo: string) {
-    return this.paymentRepository.update({ id }, { merchantTradeNo });
-  }
-
   async findById(id: number): Promise<PaymentEntity | null> {
     return this.paymentRepository.findOneBy({ id });
   }
@@ -60,6 +55,18 @@ export class PaymentRepositoryService {
     }
 
     return this.paymentRepository.findOneBy({ accessToken });
+  }
+
+  /** 결제 시도 이력 (오래된 순). 재결제하면 한 주문에 여러 건이다 */
+  async findByOrderIds(orderIds: number[]): Promise<PaymentEntity[]> {
+    if (orderIds.length === 0) {
+      return [];
+    }
+
+    return this.paymentRepository.find({
+      where: { orderId: In(orderIds) },
+      order: { id: 'ASC' },
+    });
   }
 
   async findLatestByOrderId(orderId: number): Promise<PaymentEntity | null> {

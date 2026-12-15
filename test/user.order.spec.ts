@@ -437,7 +437,7 @@ describe('UserOrderController (E2E)', () => {
       // Then
       expect(res.status).toBe(201);
       expect(res.body.data.totalAmount).toBe(1060);
-      expect(res.body.data.orderNumber).toMatch(/^SM-\d{8}-\d{6}$/);
+      expect(res.body.data.orderNumber).toMatch(/^SM\d{6}\d{8}$/);
 
       const orderRows = await dataSource.query(
         `SELECT status, total_product_amount, shipping_fee_applied,
