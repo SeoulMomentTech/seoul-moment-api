@@ -40,6 +40,7 @@ import { UserOrderInvoiceRequest } from '../../invoice/invoice.dto';
 import { normalizeTaiwanPhone } from '../../invoice/invoice.util';
 import { CvsStoreService } from '../../logistics/cvs-store.service';
 import { RefundService } from '../../refund/refund.service';
+import { toCvsChain, toPostZone } from '../../shipping/shipping-quote';
 import {
   CartAmountCalculator,
   CartAmountDto,
@@ -56,6 +57,7 @@ interface ShippingArea {
   /** 편의점이면 둘 다 채운다. 매장이 離島이거나 주소가 외섬 지역이면 외섬 요금 */
   cvsOutside?: boolean;
   cvsAddress?: string;
+  cvsLogisticsSubType?: string;
 }
 
 /**
@@ -131,8 +133,12 @@ export class UserOrderService {
 
       return {
         area: {
+          // 주소를 같이 보내면 비교용 주소배송 요금에 쓴다
+          city: dto.city,
+          district: dto.district,
           cvsOutside: store?.isOutsideIsland ?? false,
           cvsAddress: store?.storeAddress,
+          cvsLogisticsSubType: store?.logisticsSubType,
         },
         isShippingEstimated: !store,
       };
@@ -174,7 +180,9 @@ export class UserOrderService {
       district: shipping.district,
       cvsOutside: shipping.cvsOutside ?? undefined,
       cvsAddress: shipping.cvsStoreAddress ?? undefined,
+      cvsLogisticsSubType: shipping.cvsLogisticsSubType ?? undefined,
     });
+    this.assertShippable(amount);
 
     const order = await this.persistOrder(userId, dto, amount, shipping);
     await this.persistInvoice(userId, order.id, invoice, shipping.phone);
@@ -217,6 +225,8 @@ export class UserOrderService {
         status: OrderStatus.PENDING,
         totalProductAmount: amount.totalProductAmount,
         shippingFeeApplied: amount.shippingFee,
+        koreaShippingFee: amount.koreaShippingFee,
+        shippingBoxCount: amount.boxCount,
         isRemoteIsland: amount.isRemoteIsland,
         freeShippingThresholdSnapshot: amount.freeShippingThreshold,
         internationalDiscount: amount.internationalDiscount,
@@ -482,19 +492,42 @@ export class UserOrderService {
       this.shippingRepositoryService.findActiveRemoteAreas(),
     ]);
 
-    const isRemoteIsland =
-      area.cvsOutside !== undefined
-        ? this.isRemoteCvs(remoteAreas, area)
-        : this.shippingFeeCalculator.isRemoteIsland(
-            remoteAreas,
-            area.city ?? '',
-            area.district ?? '',
-          );
+    const isCvs = area.cvsOutside !== undefined;
+    const isRemoteStore = isCvs && this.isRemoteCvs(remoteAreas, area);
+    const isRemoteAddress = this.shippingFeeCalculator.isRemoteIsland(
+      remoteAreas,
+      area.city ?? '',
+      area.district ?? '',
+    );
 
     return this.cartAmountCalculator.calculateAmount(
       lines,
       policy,
-      isRemoteIsland,
+      isCvs ? isRemoteStore : isRemoteAddress,
+      {
+        shippingType: isCvs ? ShippingType.CVS : ShippingType.HOME,
+        postZone: toPostZone(area.city ?? '', isRemoteAddress),
+        cvsChain: toCvsChain(area.cvsLogisticsSubType),
+        isRemoteStore,
+      },
+    );
+  }
+
+  /** 배송비를 정할 수 없거나 고른 방법으로 보낼 수 없으면 주문을 받지 않는다 */
+  private assertShippable(amount: CartAmountDto) {
+    const reason = amount.shippingUnavailableReason;
+
+    if (!reason) {
+      return;
+    }
+
+    throw new ServiceError(
+      `Cannot ship with the selected method: ${reason}`,
+      ServiceErrorCode.CONFLICT,
+      {
+        shippingUnavailableReason: reason,
+        productItemIds: amount.missingProductItemIds,
+      },
     );
   }
 

@@ -28,7 +28,7 @@ import {
  * 테이블명 `order` 는 Postgres 예약어지만 TypeORM 이 식별자를 quote 하므로
  * 문제없다. 다만 raw SQL(테스트 truncate 등)에서는 `"order"` 로 감싸야 한다.
  *
- * 배송비 관련 3개 컬럼은 shipping_policy 를 참조해 계산한 **결과 스냅샷**이다.
+ * 배송비 관련 컬럼은 shipping_policy 를 참조해 계산한 **결과 스냅샷**이다.
  * 요율·임계금액·프로모션은 admin 에서 언제든 바뀌므로, FK 를 걸면 과거 주문의
  * 금액 근거가 함께 흔들린다. 그래서 FK 없이 값만 박아둔다.
  */
@@ -77,9 +77,24 @@ export class OrderEntity extends CommonEntity {
     name: 'shipping_fee_applied',
     nullable: false,
     default: 0,
-    comment: '실제 청구한 배송비 (무료배송이면 0)',
+    comment: '실제 청구한 배송비 합 (한국배송비 + 대만 국내 배송비)',
   })
   shippingFeeApplied: number;
+
+  @Column('int', {
+    name: 'korea_shipping_fee',
+    nullable: false,
+    default: 0,
+    comment: 'shipping_fee_applied 중 한국배송비. 나머지가 대만 국내 배송비',
+  })
+  koreaShippingFee: number;
+
+  @Column('int', {
+    name: 'shipping_box_count',
+    nullable: true,
+    comment: '배송비를 매긴 박스 수. 박스 요금 전 주문은 NULL',
+  })
+  shippingBoxCount: number | null;
 
   @Column('boolean', {
     name: 'is_remote_island',
@@ -93,7 +108,7 @@ export class OrderEntity extends CommonEntity {
     name: 'free_shipping_threshold_snapshot',
     nullable: false,
     default: 0,
-    comment: '판정에 사용한 무료배송 임계금액',
+    comment: '판정에 사용한 무료배송 임계금액. 무료배송을 안 쓰면 0',
   })
   freeShippingThresholdSnapshot: number;
 

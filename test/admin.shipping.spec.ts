@@ -123,6 +123,85 @@ describe('AdminShippingController (E2E)', () => {
       expect(publicRes.body.data.remoteIslandFee).toBe(100);
     });
 
+    it('새 요금을 켜면 무료배송 안내가 사라지고 우체국 요금표를 고칠 수 있다', async () => {
+      // Given - 기본은 꺼짐, 확정 요금표
+      const before = await adminRequest().get('/policy');
+      expect(before.body.data).toMatchObject({
+        boxFeeEnabled: false,
+        freeShippingEnabled: false,
+      });
+      const postFees = before.body.data.postFees;
+      expect(postFees).toHaveLength(4);
+      expect(postFees[1]).toEqual({
+        maxWeightKg: 10,
+        sameZone: 90,
+        mainIsland: 100,
+        remoteIsland: 125,
+      });
+
+      // When
+      postFees[0].mainIsland = 85;
+      const patchRes = await adminRequest()
+        .patch('/policy')
+        .send({ boxFeeEnabled: true, postFees });
+
+      // Then
+      expect(patchRes.status).toBe(204);
+
+      const after = await adminRequest().get('/policy');
+      expect(after.body.data.postFees).toEqual(postFees);
+      // 다시 켤 때를 위해 관리자 설정값은 남는다
+      expect(after.body.data.freeShippingThreshold).toBe(1150);
+
+      const publicRes = await request(app.getHttpServer()).get(PUBLIC_POLICY);
+      expect(publicRes.body.data).toMatchObject({
+        baseFee: 85,
+        remoteIslandFee: 100,
+        freeShippingThreshold: 0,
+        isBoxFeeEnabled: true,
+        cvsBoxFee: 70,
+        koreaBaseFee: 990,
+      });
+    });
+
+    it('우체국 요금표는 4구간을 모두, 0 이상 정수로 보내야 한다', async () => {
+      // Given
+      const { postFees } = (await adminRequest().get('/policy')).body.data;
+      const patch = (rows: unknown) =>
+        adminRequest().patch('/policy').send({ postFees: rows });
+
+      // When & Then
+      const missingRow = await patch(postFees.slice(0, 3));
+      const wrongOrder = await patch([...postFees].reverse());
+      const negative = await patch([
+        { ...postFees[0], sameZone: -1 },
+        ...postFees.slice(1),
+      ]);
+      const nulls = await patch([null, null, null, null]);
+
+      expect(
+        [missingRow, wrongOrder, negative, nulls].map((res) => res.status),
+      ).toEqual([400, 400, 400, 400]);
+    });
+
+    it.each(['postFees', 'boxFeeEnabled', 'baseFee'])(
+      '%s 에 null 을 보내면 400 이고 값이 남는다',
+      async (key) => {
+        // Given
+        const before = (await adminRequest().get('/policy')).body.data;
+
+        // When
+        const res = await adminRequest()
+          .patch('/policy')
+          .send({ [key]: null });
+
+        // Then
+        expect(res.status).toBe(400);
+        const after = (await adminRequest().get('/policy')).body.data;
+        expect(after).toEqual(before);
+      },
+    );
+
     it('음수 요율은 400을 반환한다', async () => {
       // When
       const res = await adminRequest().patch('/policy').send({ baseFee: -1 });

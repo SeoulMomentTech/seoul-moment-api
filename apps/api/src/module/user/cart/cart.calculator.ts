@@ -1,11 +1,21 @@
 import { CartItemEntity } from '@app/repository/entity/cart-item.entity';
 import { ShippingPolicyEntity } from '@app/repository/entity/shipping-policy.entity';
 import { ShippingRemoteAreaEntity } from '@app/repository/entity/shipping-remote-area.entity';
+import { ShippingType } from '@app/repository/enum/order.enum';
 import {
   ProductItemStatus,
   ProductVariantStatus,
 } from '@app/repository/enum/product.enum';
 import { Injectable } from '@nestjs/common';
+
+import {
+  PostZone,
+  ShippingItem,
+  ShippingOption,
+  ShippingTarget,
+  ShippingUnavailableReason,
+  quoteShipping,
+} from '../../shipping/shipping-quote';
 
 /**
  * 장바구니 한 라인의 판매 가능 여부와 금액.
@@ -54,6 +64,27 @@ export class CartLineAmountDto {
       this.isAvailable && this.getStockQuantity() >= this.cartItem.quantity
     );
   }
+
+  toShippingItem(): ShippingItem {
+    const item = this.cartItem.productVariant?.productItem;
+    const sides = [
+      item?.packageLengthCm,
+      item?.packageWidthCm,
+      item?.packageHeightCm,
+    ];
+
+    return {
+      productItemId: item?.id ?? null,
+      quantity: this.cartItem.quantity,
+      unitAmount: this.unitDiscountPrice,
+      shipFrom: item?.shipFrom ?? null,
+      weightG: item?.weightG ?? null,
+      // 긴 변부터. 가장 얇은 쪽으로 쌓는다
+      sizeCm: sides.every((side) => !!side)
+        ? (sides.sort((a, b) => b - a) as [number, number, number])
+        : null,
+    };
+  }
 }
 
 /** 브랜드 묶음. 배송비는 브랜드와 무관하므로 표시용 그룹일 뿐이다 */
@@ -77,7 +108,17 @@ export class CartBrandGroupDto {
 /** 금액 요약. 배송비 규칙이 바뀌어도 이 값들의 의미는 그대로다 */
 export class CartAmountDto {
   totalProductAmount: number;
+  /** 배송비 합 (한국배송비 + 대만 국내 배송비) */
   shippingFee: number;
+  koreaShippingFee = 0;
+  domesticShippingFee: number;
+  /** 배송비를 매긴 박스 수. 옛 요금이면 null */
+  boxCount: number | null = null;
+  /** 수령 방법별 비교. 옛 요금이면 빈 배열 */
+  shippingOptions: ShippingOption[] = [];
+  /** 고른 방법으로 보낼 수 없는 이유. 보낼 수 있으면 null */
+  shippingUnavailableReason: ShippingUnavailableReason | null = null;
+  missingProductItemIds: number[] = [];
   freeShippingThreshold: number;
   amountToFreeShipping: number;
   isRemoteIsland: boolean;
@@ -100,6 +141,7 @@ export class CartAmountDto {
     const dto = new CartAmountDto();
     dto.totalProductAmount = totalProductAmount;
     dto.shippingFee = shippingFee;
+    dto.domesticShippingFee = shippingFee;
     dto.freeShippingThreshold = freeShippingThreshold;
     dto.amountToFreeShipping = Math.max(
       freeShippingThreshold - totalProductAmount,
@@ -117,6 +159,14 @@ export class CartAmountDto {
     return dto;
   }
 }
+
+/** 배송지를 모를 때(장바구니) — 본섬 주소배송으로 예상한다 */
+const DEFAULT_TARGET: ShippingTarget = {
+  shippingType: ShippingType.HOME,
+  postZone: PostZone.MAIN,
+  cvsChain: null,
+  isRemoteStore: false,
+};
 
 @Injectable()
 export class ShippingFeeCalculator {
@@ -211,8 +261,20 @@ export class CartAmountCalculator {
     lines: CartLineAmountDto[],
     policy: ShippingPolicyEntity,
     isRemoteIsland: boolean,
+    target: ShippingTarget = DEFAULT_TARGET,
   ): CartAmountDto {
     const totalProductAmount = this.sumProductAmount(lines);
+
+    if (policy.boxFeeEnabled) {
+      return this.calculateBoxAmount(
+        lines,
+        policy,
+        totalProductAmount,
+        isRemoteIsland,
+        target,
+      );
+    }
+
     const shippingFee = this.shippingFeeCalculator.calculate(
       policy,
       totalProductAmount,
@@ -227,5 +289,39 @@ export class CartAmountCalculator {
       policy.calculateInternationalDiscount(totalProductAmount),
       policy.findNextDiscountTier(totalProductAmount),
     );
+  }
+
+  private calculateBoxAmount(
+    lines: CartLineAmountDto[],
+    policy: ShippingPolicyEntity,
+    totalProductAmount: number,
+    isRemoteIsland: boolean,
+    target: ShippingTarget,
+  ): CartAmountDto {
+    const threshold = policy.getActiveFreeThreshold();
+    const quote = quoteShipping(
+      lines.filter((line) => line.isAvailable).map((l) => l.toShippingItem()),
+      policy,
+      target,
+      policy.freeShippingEnabled && policy.isFreeShipping(totalProductAmount),
+    );
+
+    const dto = CartAmountDto.from(
+      totalProductAmount,
+      quote.koreaFee + quote.selected.fee,
+      threshold,
+      isRemoteIsland,
+      policy.calculateInternationalDiscount(totalProductAmount),
+      policy.findNextDiscountTier(totalProductAmount),
+    );
+
+    return Object.assign(dto, {
+      koreaShippingFee: quote.koreaFee,
+      domesticShippingFee: quote.selected.fee,
+      boxCount: quote.selected.boxCount,
+      shippingOptions: quote.options,
+      shippingUnavailableReason: quote.selected.unavailableReason,
+      missingProductItemIds: quote.missingProductItemIds,
+    });
   }
 }

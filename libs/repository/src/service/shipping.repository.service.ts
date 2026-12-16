@@ -52,6 +52,9 @@ export class ShippingRepositoryService {
         | 'remoteIslandPromotion'
         | 'freeShippingThreshold'
         | 'internationalDiscountEnabled'
+        | 'boxFeeEnabled'
+        | 'freeShippingEnabled'
+        | 'postFees'
       >
     >,
   ): Promise<ShippingPolicyEntity> {

@@ -11,6 +11,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { ShippingFeeBreakdownResponse } from '../../shipping/shipping.dto';
 import { CartAmountDto } from '../../user/cart/cart.calculator';
 import {
   GetUserCartBrandGroupResponse,
@@ -136,7 +137,7 @@ export class GetGuestCartCountResponse {
  * 회원 장바구니 조회와 같은 모양이다. 화면 컴포넌트를 그대로 쓰라고 맞췄다.
  * 다만 라인의 cartItemId 는 항상 null 이고, 수량 변경·삭제는 productVariantId 로 한다.
  */
-export class GetGuestCartResponse {
+export class GetGuestCartResponse extends ShippingFeeBreakdownResponse {
   @ApiProperty({
     description: '브랜드별 묶음 (표시용. 배송비는 브랜드와 무관하다)',
     type: [GetUserCartBrandGroupResponse],
@@ -150,7 +151,8 @@ export class GetGuestCartResponse {
   totalProductAmount: number;
 
   @ApiProperty({
-    description: '예상 배송비. 배송지가 없으므로 본섬 기준이다',
+    description:
+      '예상 배송비 합 (한국배송비 + 대만 국내 배송비). 배송지가 없으므로 본섬 기준이다',
     example: 60,
   })
   estimatedShippingFee: number;
@@ -162,7 +164,8 @@ export class GetGuestCartResponse {
   freeShippingThreshold: number;
 
   @ApiProperty({
-    description: '무료배송까지 남은 금액. 0이면 이미 무료배송이다',
+    description:
+      '무료배송까지 남은 금액. 0이면 이미 무료배송이다. 단 freeShippingThreshold 가 0 이면 무료배송이 없는 것이니 안내를 숨긴다',
     example: 50,
   })
   amountToFreeShipping: number;
@@ -211,6 +214,9 @@ export class GetGuestCartResponse {
       brandGroups: groups,
       totalProductAmount: amount.totalProductAmount,
       estimatedShippingFee: amount.shippingFee,
+      koreaShippingFee: amount.koreaShippingFee,
+      domesticShippingFee: amount.domesticShippingFee,
+      shippingUnavailableReason: amount.shippingUnavailableReason,
       remoteIslandFee,
       freeShippingThreshold: amount.freeShippingThreshold,
       amountToFreeShipping: amount.amountToFreeShipping,

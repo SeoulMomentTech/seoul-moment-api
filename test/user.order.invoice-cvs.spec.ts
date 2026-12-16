@@ -865,4 +865,240 @@ describe('주문서 — 전자발표 · 편의점 픽업 (E2E)', () => {
       expect((await createOrder(token, { items })).status).toBe(400);
     });
   });
+
+  // -------------------------------------------------------------------------
+  describe('박스 단위 새 요금', () => {
+    beforeEach(async () => {
+      // 무료배송 임계금액은 남아 있지만 새 요금에서는 적용하지 않는다
+      await dataSource.query(
+        `UPDATE shipping_policy
+            SET box_fee_enabled = true, free_shipping_threshold = 1150,
+                base_fee = 60, remote_island_promotion = true`,
+      );
+    });
+
+    async function createReadyVariant(
+      price: number,
+      shipFrom: string,
+      weightG = 1000,
+    ): Promise<number> {
+      const variantId = await createVariant(price);
+      await dataSource.query(
+        `UPDATE product_item SET ship_from = $2, weight_g = $3,
+                package_length_cm = 10, package_width_cm = 30, package_height_cm = 20
+          WHERE id = (SELECT product_item_id FROM product_variant WHERE id = $1)`,
+        [variantId, shipFrom, weightG],
+      );
+
+      return variantId;
+    }
+
+    function preview(token: string, body: Record<string, unknown>) {
+      return request(app.getHttpServer())
+        .post(`${ORDER_BASE}/preview`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Accept-language', 'ko')
+        .send(body);
+    }
+
+    it('한국 출고 NT$1,200(1kg) + 편의점 1박스 = 2,260 이고 주문에 나눠 저장한다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const variantId = await createReadyVariant(1200, 'KOREA');
+      const storeToken = await pickStore();
+      const items = [{ productVariantId: variantId, quantity: 1 }];
+
+      // When
+      const previewRes = await preview(token, {
+        items,
+        shippingType: 'CVS',
+        cvsStoreToken: storeToken,
+      });
+      const orderRes = await createOrder(token, {
+        items,
+        shippingType: 'CVS',
+        cvsPickup: {
+          storeToken,
+          recipientName: '李佳蓉',
+          phone: '0912345678',
+        },
+      });
+
+      // Then
+      expect(previewRes.body.data).toMatchObject({
+        totalProductAmount: 1200,
+        koreaShippingFee: 990,
+        domesticShippingFee: 70,
+        shippingFee: 1060,
+        totalAmount: 2260,
+        shippingUnavailableReason: null,
+        freeShippingThreshold: 0,
+        amountToFreeShipping: 0,
+        internationalDiscount: 0,
+      });
+      expect(previewRes.body.data.shippingOptions).toEqual([
+        {
+          shippingType: 'HOME',
+          cvsChain: null,
+          isAvailable: true,
+          unavailableReason: null,
+          boxCount: 1,
+          fee: 80,
+        },
+        {
+          shippingType: 'CVS',
+          cvsChain: 'UNIMART',
+          isAvailable: true,
+          unavailableReason: null,
+          boxCount: 1,
+          fee: 70,
+        },
+        {
+          shippingType: 'CVS',
+          cvsChain: 'FAMI',
+          isAvailable: true,
+          unavailableReason: null,
+          boxCount: 1,
+          fee: 70,
+        },
+      ]);
+
+      expect(orderRes.status).toBe(201);
+      expect(orderRes.body.data.totalAmount).toBe(2260);
+
+      const detail = await request(app.getHttpServer())
+        .get(`${ORDER_BASE}/${orderRes.body.data.orderId}`)
+        .set('Authorization', `Bearer ${token}`);
+      expect(detail.body.data).toMatchObject({
+        shippingFee: 1060,
+        koreaShippingFee: 990,
+        domesticShippingFee: 70,
+        shippingBoxCount: 1,
+        freeShippingThreshold: 0,
+        totalAmount: 2260,
+      });
+    });
+
+    it('대만 출고 NT$1,150 은 무료배송 없이 편의점 1,220, 우체국은 권역별 요금', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const variantId = await createReadyVariant(1150, 'TAIWAN_WAREHOUSE');
+      const items = [{ productVariantId: variantId, quantity: 1 }];
+      await dataSource.query(
+        `INSERT INTO shipping_remote_area (city) VALUES ('澎湖縣')`,
+      );
+
+      // When
+      const cvs = await preview(token, { items, shippingType: 'CVS' });
+      const home = (city: string) =>
+        preview(token, { items, city, district: '信義區' });
+      const taipei = await home('台北市');
+      const taichung = await home('臺中市');
+      const penghu = await home('澎湖縣');
+      const order = await createOrder(token, {
+        items,
+        useDefaultShipping: true,
+      });
+
+      // Then - 주문의 기본 배송지는 臺北市 信義區
+      expect(cvs.body.data.totalAmount).toBe(1220);
+      expect(
+        [taipei, taichung, penghu].map((res) => res.body.data.shippingFee),
+      ).toEqual([70, 80, 100]);
+      expect(order.body.data.totalAmount).toBe(1220);
+    });
+
+    it('상품 정보가 비어 있으면 미리보기는 이유를 주고 주문은 409', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const ready = await createReadyVariant(500, 'TAIWAN_WAREHOUSE');
+      const missing = await createVariant(500);
+      const items = [ready, missing].map((productVariantId) => ({
+        productVariantId,
+        quantity: 1,
+      }));
+
+      // When
+      const previewRes = await preview(token, { items, city: '臺北市' });
+      const orderRes = await createOrder(token, {
+        items,
+        useDefaultShipping: true,
+      });
+
+      // Then
+      expect(previewRes.status).toBe(200);
+      expect(previewRes.body.data.shippingUnavailableReason).toBe(
+        'MISSING_PRODUCT_INFO',
+      );
+      expect(orderRes.status).toBe(409);
+
+      const [{ id }] = await dataSource.query(
+        `SELECT product_item_id AS id FROM product_variant WHERE id = $1`,
+        [missing],
+      );
+      expect(orderRes.body.data).toEqual({
+        shippingUnavailableReason: 'MISSING_PRODUCT_INFO',
+        productItemIds: [id],
+      });
+      const orders = await dataSource.query(`SELECT id FROM "order"`);
+      expect(orders).toHaveLength(0);
+    });
+
+    it('NT$20,000 초과 단품은 편의점 주문이 409, 주소배송은 된다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const variantId = await createReadyVariant(20_001, 'TAIWAN_WAREHOUSE');
+      const items = [{ productVariantId: variantId, quantity: 1 }];
+      const storeToken = await pickStore();
+
+      // When
+      const cvs = await createOrder(token, {
+        items,
+        shippingType: 'CVS',
+        cvsPickup: {
+          storeToken,
+          recipientName: '李佳蓉',
+          phone: '0912345678',
+        },
+      });
+      const home = await createOrder(token, {
+        items,
+        useDefaultShipping: true,
+      });
+
+      // Then
+      expect(cvs.status).toBe(409);
+      expect(cvs.body.data.shippingUnavailableReason).toBe('OVER_AMOUNT');
+      expect(home.status).toBe(201);
+      expect(home.body.data.totalAmount).toBe(20_071);
+    });
+
+    it('회원 장바구니도 같은 계산을 쓴다 (본섬 주소배송 예상)', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const variantId = await createReadyVariant(1200, 'KOREA');
+      await request(app.getHttpServer())
+        .post('/user/cart')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ items: [{ productVariantId: variantId, quantity: 1 }] })
+        .expect(201);
+
+      // When
+      const res = await request(app.getHttpServer())
+        .get('/user/cart')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Accept-language', 'ko');
+
+      // Then
+      expect(res.body.data).toMatchObject({
+        estimatedShippingFee: 1070,
+        koreaShippingFee: 990,
+        domesticShippingFee: 80,
+        shippingUnavailableReason: null,
+        freeShippingThreshold: 0,
+        amountToFreeShipping: 0,
+        estimatedTotalAmount: 2270,
+      });
+    });
+  });
 });

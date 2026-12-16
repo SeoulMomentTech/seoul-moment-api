@@ -183,7 +183,7 @@ export class UserCartService {
     return GetUserCartResponse.from(
       groups,
       amount,
-      policy.remoteIslandFee,
+      policy.getRemoteIslandGuideFee(),
       cartItems.length,
     );
   }

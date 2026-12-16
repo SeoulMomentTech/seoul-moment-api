@@ -1,9 +1,16 @@
 import { ShippingPolicyEntity } from '@app/repository/entity/shipping-policy.entity';
 import { LanguageCode } from '@app/repository/enum/language.enum';
+import { CvsChain, ShippingType } from '@app/repository/enum/order.enum';
 import { ShipFrom } from '@app/repository/enum/product.enum';
 import { getDispatchLabel } from '@app/repository/helper/order-status.helper';
 import { ApiProperty } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
+
+import {
+  CVS_BOX_FEE,
+  KOREA_BASE_FEE,
+  ShippingUnavailableReason,
+} from './shipping-quote';
 
 /** 상품의 배송 구분과 예상 출고일. 자체 창고인지 파트너인지는 고객에게 알리지 않는다 */
 export class GetDispatchInfoResponse {
@@ -61,8 +68,73 @@ export class GetDispatchInfoResponse {
   }
 }
 
+/** 배송비를 두 줄로 나눈 값. 장바구니·주문서 응답이 상속한다 */
+export class ShippingFeeBreakdownResponse {
+  @ApiProperty({
+    description:
+      '한국배송비 NT$ (한국 → 대만). 한국 출고 상품이 없거나 새 요금이 꺼져 있으면 0',
+    example: 990,
+  })
+  koreaShippingFee: number;
+
+  @ApiProperty({
+    description:
+      '대만 국내 배송비 NT$. koreaShippingFee 와 더하면 전체 배송비다',
+    example: 70,
+  })
+  domesticShippingFee: number;
+
+  @ApiProperty({
+    description:
+      '고른 방법으로 보낼 수 없는 이유. 보낼 수 있으면 null. 값이 있으면 배송비가 확정되지 않아 주문할 수 없다',
+    enum: ShippingUnavailableReason,
+    nullable: true,
+    example: null,
+  })
+  shippingUnavailableReason: ShippingUnavailableReason | null;
+}
+
+/** 수령 방법 하나의 박스 수와 배송비 */
+export class GetShippingOptionResponse {
+  @ApiProperty({ enum: ShippingType, example: ShippingType.CVS })
+  shippingType: ShippingType;
+
+  @ApiProperty({
+    description: '편의점 체인. 주소배송이면 null',
+    enum: CvsChain,
+    nullable: true,
+    example: CvsChain.UNIMART,
+  })
+  cvsChain: CvsChain | null;
+
+  @ApiProperty({ description: '이 방법을 고를 수 있는지', example: true })
+  isAvailable: boolean;
+
+  @ApiProperty({
+    description:
+      '고를 수 없는 이유. MISSING_PRODUCT_INFO 상품 정보 미입력 / OVER_SIZE·OVER_WEIGHT·OVER_AMOUNT 상품 1개가 크기·무게·박스당 NT$20,000 초과 / UNSUPPORTED_STORE 보내지 않는 편의점',
+    enum: ShippingUnavailableReason,
+    nullable: true,
+    example: null,
+  })
+  unavailableReason: ShippingUnavailableReason | null;
+
+  @ApiProperty({ description: '박스 수. 고를 수 없으면 0', example: 2 })
+  boxCount: number;
+
+  @ApiProperty({
+    description: '대만 국내 배송비 NT$ (박스 합계). 고를 수 없으면 0',
+    example: 140,
+  })
+  fee: number;
+}
+
 export class GetShippingPolicyResponse {
-  @ApiProperty({ description: '본섬 배송비', example: 60 })
+  @ApiProperty({
+    description:
+      '본섬 배송비. 새 요금이면 우체국 5kg 이하 본섬 타지역 요금이다',
+    example: 60,
+  })
   baseFee: number;
 
   @ApiProperty({
@@ -79,17 +151,38 @@ export class GetShippingPolicyResponse {
   remoteIslandPromotion: boolean;
 
   @ApiProperty({
-    description: '무료배송 임계금액. 본섬·외섬 구분 없이 적용된다',
+    description:
+      '무료배송 임계금액. 본섬·외섬 구분 없이 적용된다. 0 이면 무료배송이 없다 (안내를 숨긴다)',
     example: 1150,
   })
   freeShippingThreshold: number;
 
+  @ApiProperty({
+    description: '박스 단위 새 요금을 쓰는지',
+    example: true,
+  })
+  isBoxFeeEnabled: boolean;
+
+  @ApiProperty({ description: '편의점 박스당 요금 (새 요금)', example: 70 })
+  cvsBoxFee: number;
+
+  @ApiProperty({
+    description: '한국배송비 기본요금, 5kg 까지 (새 요금)',
+    example: 990,
+  })
+  koreaBaseFee: number;
+
   static from(entity: ShippingPolicyEntity) {
+    const isBox = entity.boxFeeEnabled;
+
     return plainToInstance(this, {
-      baseFee: entity.baseFee,
-      remoteIslandFee: entity.remoteIslandFee,
-      remoteIslandPromotion: entity.remoteIslandPromotion,
-      freeShippingThreshold: entity.freeShippingThreshold,
+      baseFee: isBox ? entity.getPostFees()[0].mainIsland : entity.baseFee,
+      remoteIslandFee: entity.getRemoteIslandGuideFee(),
+      remoteIslandPromotion: !isBox && entity.remoteIslandPromotion,
+      freeShippingThreshold: entity.getActiveFreeThreshold(),
+      isBoxFeeEnabled: isBox,
+      cvsBoxFee: CVS_BOX_FEE,
+      koreaBaseFee: KOREA_BASE_FEE,
     });
   }
 }

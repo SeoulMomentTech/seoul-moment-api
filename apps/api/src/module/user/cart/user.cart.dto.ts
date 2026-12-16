@@ -21,7 +21,10 @@ import {
   CartLineAmountDto,
 } from './cart.calculator';
 import { MultilingualFieldDto } from '../../dto/multilingual.dto';
-import { GetDispatchInfoResponse } from '../../shipping/shipping.dto';
+import {
+  GetDispatchInfoResponse,
+  ShippingFeeBreakdownResponse,
+} from '../../shipping/shipping.dto';
 
 /** 한 번에 담을 수 있는 최대 수량. 오타로 999999 가 들어오는 것을 막는다 */
 export const MAX_CART_QUANTITY = 999;
@@ -386,7 +389,7 @@ export class GetUserCartBrandGroupResponse {
   }
 }
 
-export class GetUserCartResponse {
+export class GetUserCartResponse extends ShippingFeeBreakdownResponse {
   @ApiProperty({
     description: '브랜드별 묶음 (표시용. 배송비는 브랜드와 무관하다)',
     type: [GetUserCartBrandGroupResponse],
@@ -401,7 +404,7 @@ export class GetUserCartResponse {
 
   @ApiProperty({
     description:
-      '예상 배송비. 배송지가 아직 없으므로 본섬 기준이다. 확정은 주문서에서 한다',
+      '예상 배송비 합 (한국배송비 + 대만 국내 배송비). 배송지가 아직 없으므로 본섬 기준이다. 확정은 주문서에서 한다',
     example: 60,
   })
   estimatedShippingFee: number;
@@ -413,7 +416,8 @@ export class GetUserCartResponse {
   freeShippingThreshold: number;
 
   @ApiProperty({
-    description: '무료배송까지 남은 금액. 0이면 이미 무료배송이다',
+    description:
+      '무료배송까지 남은 금액. 0이면 이미 무료배송이다. 단 freeShippingThreshold 가 0 이면 무료배송이 없는 것이니 안내를 숨긴다',
     example: 250,
   })
   amountToFreeShipping: number;
@@ -462,6 +466,9 @@ export class GetUserCartResponse {
       brandGroups: groups,
       totalProductAmount: amount.totalProductAmount,
       estimatedShippingFee: amount.shippingFee,
+      koreaShippingFee: amount.koreaShippingFee,
+      domesticShippingFee: amount.domesticShippingFee,
+      shippingUnavailableReason: amount.shippingUnavailableReason,
       remoteIslandFee,
       freeShippingThreshold: amount.freeShippingThreshold,
       amountToFreeShipping: amount.amountToFreeShipping,

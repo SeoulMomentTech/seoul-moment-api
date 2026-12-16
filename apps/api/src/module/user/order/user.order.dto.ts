@@ -48,7 +48,11 @@ import {
   UserOrderInvoiceRequest,
 } from '../../invoice/invoice.dto';
 import { GetOrderPaymentResponse } from '../../payment/payment.dto';
-import { GetDispatchInfoResponse } from '../../shipping/shipping.dto';
+import {
+  GetDispatchInfoResponse,
+  GetShippingOptionResponse,
+  ShippingFeeBreakdownResponse,
+} from '../../shipping/shipping.dto';
 import { CartAmountDto } from '../cart/cart.calculator';
 import {
   GetUserCartBrandGroupResponse,
@@ -221,7 +225,7 @@ export class PostUserOrderPreviewRequest extends UserOrderLineSourceRequest {
 
   @ApiPropertyOptional({
     description:
-      '배송 방법. CVS(편의점 픽업)면 city·district 대신 cvsStoreToken 으로 배송비를 정한다 (離島 매장이면 외섬 요금)',
+      '배송 방법. CVS(편의점 픽업)면 cvsStoreToken 으로 배송비를 정한다 (離島 매장이면 외섬 요금). city·district 를 같이 보내면 shippingOptions 의 주소배송 비교 금액에만 쓴다',
     enum: ShippingType,
     example: ShippingType.HOME,
   })
@@ -299,7 +303,7 @@ export class PostUserOrderRequest extends UserOrderLineSourceRequest {
   invoice?: UserOrderInvoiceRequest;
 }
 
-export class PostUserOrderPreviewResponse {
+export class PostUserOrderPreviewResponse extends ShippingFeeBreakdownResponse {
   @ApiProperty({
     description: '브랜드별 묶음 (표시용)',
     type: [GetUserCartBrandGroupResponse],
@@ -311,10 +315,17 @@ export class PostUserOrderPreviewResponse {
 
   @ApiProperty({
     description:
-      '배송비. 배송지 지역과 무료배송 판정이 반영된 값. isShippingEstimated 가 true 면 본섬 기준 예상값',
+      '배송비 합 (한국배송비 + 대만 국내 배송비). isShippingEstimated 가 true 면 본섬 기준 예상값',
     example: 60,
   })
   shippingFee: number;
+
+  @ApiProperty({
+    description:
+      '수령 방법별 박스 수·배송비 비교 (주소배송 · 7-ELEVEN · FamilyMart). 새 요금이 꺼져 있으면 빈 배열',
+    type: [GetShippingOptionResponse],
+  })
+  shippingOptions: GetShippingOptionResponse[];
 
   @ApiProperty({ description: '외섬 여부', example: false })
   isRemoteIsland: boolean;
@@ -326,7 +337,10 @@ export class PostUserOrderPreviewResponse {
   })
   isShippingEstimated: boolean;
 
-  @ApiProperty({ description: '무료배송 임계금액', example: 1150 })
+  @ApiProperty({
+    description: '무료배송 임계금액. 0 이면 무료배송이 없다 (안내를 숨긴다)',
+    example: 1150,
+  })
   freeShippingThreshold: number;
 
   @ApiProperty({ description: '무료배송까지 남은 금액', example: 250 })
@@ -372,6 +386,10 @@ export class PostUserOrderPreviewResponse {
       brandGroups: groups,
       totalProductAmount: amount.totalProductAmount,
       shippingFee: amount.shippingFee,
+      koreaShippingFee: amount.koreaShippingFee,
+      domesticShippingFee: amount.domesticShippingFee,
+      shippingUnavailableReason: amount.shippingUnavailableReason,
+      shippingOptions: amount.shippingOptions,
       isRemoteIsland: amount.isRemoteIsland,
       isShippingEstimated,
       freeShippingThreshold: amount.freeShippingThreshold,
@@ -573,14 +591,36 @@ export class GetUserOrderResponse {
   @ApiProperty({ description: '상품 금액 합', example: 900 })
   totalProductAmount: number;
 
-  @ApiProperty({ description: '청구된 배송비', example: 60 })
+  @ApiProperty({
+    description: '청구된 배송비 합 (한국배송비 + 대만 국내 배송비)',
+    example: 60,
+  })
   shippingFee: number;
+
+  @ApiProperty({
+    description: 'shippingFee 중 한국배송비 NT$. 없으면 0',
+    example: 990,
+  })
+  koreaShippingFee: number;
+
+  @ApiProperty({
+    description: 'shippingFee 중 대만 국내 배송비 NT$',
+    example: 70,
+  })
+  domesticShippingFee: number;
+
+  @ApiPropertyOptional({
+    description: '배송비를 매긴 박스 수. 새 요금 전 주문은 null',
+    nullable: true,
+    example: 1,
+  })
+  shippingBoxCount: number | null;
 
   @ApiProperty({ description: '외섬 여부', example: false })
   isRemoteIsland: boolean;
 
   @ApiProperty({
-    description: '주문 시점의 무료배송 임계금액',
+    description: '주문 시점의 무료배송 임계금액. 무료배송이 없었으면 0',
     example: 1150,
   })
   freeShippingThreshold: number;
@@ -720,7 +760,7 @@ export class GetUserOrderResponse {
       paymentMethod: entity.paymentMethod,
       paymentMethodLabel: this.toMethodLabel(entity, payment, language),
       totalProductAmount: entity.totalProductAmount,
-      shippingFee: entity.shippingFeeApplied,
+      ...this.toShippingFees(entity),
       isRemoteIsland: entity.isRemoteIsland,
       freeShippingThreshold: entity.freeShippingThresholdSnapshot,
       internationalDiscount: entity.internationalDiscount,
@@ -746,6 +786,15 @@ export class GetUserOrderResponse {
       ),
       shipping: this.toShipping(entity),
     });
+  }
+
+  private static toShippingFees(entity: OrderEntity) {
+    return {
+      shippingFee: entity.shippingFeeApplied,
+      koreaShippingFee: entity.koreaShippingFee,
+      domesticShippingFee: entity.shippingFeeApplied - entity.koreaShippingFee,
+      shippingBoxCount: entity.shippingBoxCount ?? null,
+    };
   }
 
   /** 결제를 시작하기 전(payment 없음)이면 주문에 고른 수단으로 이름을 정한다 */

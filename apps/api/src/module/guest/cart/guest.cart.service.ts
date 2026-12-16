@@ -108,7 +108,7 @@ export class GuestCartService {
     return GetGuestCartResponse.from(
       groups,
       amount,
-      policy.remoteIslandFee,
+      policy.getRemoteIslandGuideFee(),
       stored.length,
     );
   }

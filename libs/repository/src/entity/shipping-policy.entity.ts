@@ -16,6 +16,25 @@ export const INTERNATIONAL_DISCOUNT_TIERS: ReadonlyArray<{
   { threshold: 12000, discount: 700 },
 ];
 
+/** 중화우정 주소배송 요금 한 구간 (박스당 NT$) */
+export interface PostFeeRow {
+  maxWeightKg: number;
+  /** 동일 권역 */
+  sameZone: number;
+  /** 본섬 타지역 */
+  mainIsland: number;
+  /** 본섬 ↔ 외섬 */
+  remoteIsland: number;
+}
+
+/** 확정 요금 (2026-12-15). ADMIN 에서 고치기 전까지 쓴다 */
+export const DEFAULT_POST_FEES: PostFeeRow[] = [
+  { maxWeightKg: 5, sameZone: 70, mainIsland: 80, remoteIsland: 100 },
+  { maxWeightKg: 10, sameZone: 90, mainIsland: 100, remoteIsland: 125 },
+  { maxWeightKg: 15, sameZone: 110, mainIsland: 120, remoteIsland: 150 },
+  { maxWeightKg: 20, sameZone: 135, mainIsland: 145, remoteIsland: 180 },
+];
+
 /**
  * 배송비 정책 (단일 행 테이블, id = 1)
  *
@@ -72,6 +91,49 @@ export class ShippingPolicyEntity extends CommonEntity {
       '국제배송비 지원 할인 ON/OFF. 손익 검증 전에는 꺼 둔다 (구간은 INTERNATIONAL_DISCOUNT_TIERS)',
   })
   internationalDiscountEnabled: boolean;
+
+  @Column('boolean', {
+    name: 'box_fee_enabled',
+    nullable: false,
+    default: false,
+    comment:
+      '박스 단위 새 요금(한국배송비 + 편의점·우체국) 사용. 모든 판매 상품에 출고처·무게·크기를 넣은 뒤 켠다',
+  })
+  boxFeeEnabled: boolean;
+
+  @Column('boolean', {
+    name: 'free_shipping_enabled',
+    nullable: false,
+    default: false,
+    comment:
+      '새 요금에서 free_shipping_threshold 이상이면 대만 국내 배송비 0. 옛 요금은 항상 적용한다',
+  })
+  freeShippingEnabled: boolean;
+
+  @Column('jsonb', {
+    name: 'post_fees',
+    nullable: true,
+    comment: '우체국 구간 요금. NULL 이면 DEFAULT_POST_FEES',
+  })
+  postFees: PostFeeRow[] | null;
+
+  getPostFees(): PostFeeRow[] {
+    return this.postFees ?? DEFAULT_POST_FEES;
+  }
+
+  /** 화면에 안내하는 외섬 배송비. 새 요금이면 우체국 첫 구간이다 */
+  getRemoteIslandGuideFee(): number {
+    return this.boxFeeEnabled
+      ? this.getPostFees()[0].remoteIsland
+      : this.remoteIslandFee;
+  }
+
+  /** 지금 적용되는 무료배송 기준. 무료배송을 쓰지 않으면 0 (화면도 0 이면 안내를 숨긴다) */
+  getActiveFreeThreshold(): number {
+    return this.boxFeeEnabled && !this.freeShippingEnabled
+      ? 0
+      : this.freeShippingThreshold;
+  }
 
   /** 상품 금액에 해당하는 국제배송비 지원 할인액. 꺼져 있거나 첫 구간 미만이면 0 */
   calculateInternationalDiscount(productAmount: number): number {
