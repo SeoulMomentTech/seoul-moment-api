@@ -1,21 +1,118 @@
 import { OptionValueDto } from '@app/repository/dto/option.dto';
 import { ProductItemEntity } from '@app/repository/entity/product-item.entity';
 import { ProductVariantEntity } from '@app/repository/entity/product-variant.entity';
+import { ShipFrom } from '@app/repository/enum/product.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { plainToInstance, Type } from 'class-transformer';
 import {
   IsArray,
   IsDefined,
+  IsEnum,
   IsInt,
   IsNumber,
   IsOptional,
   IsString,
+  Max,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
 import { ListFilterDto } from '../../admin.dto';
 
 export class GetAdminProductItemRequest extends ListFilterDto {}
+
+/** 출고·포장 정보. 생성·수정·조회가 같은 필드를 쓴다. null 을 보내면 비운다 */
+export class AdminProductDispatchInfo {
+  @ApiPropertyOptional({
+    description:
+      '출고처 (제조국과 별개). KOREA 는 해외배송, 나머지는 대만배송으로 보인다',
+    enum: ShipFrom,
+    example: ShipFrom.KOREA,
+    nullable: true,
+  })
+  @IsEnum(ShipFrom)
+  @IsOptional()
+  shipFrom?: ShipFrom | null;
+
+  @ApiPropertyOptional({
+    description: '예상 출고 최소일 (달력일). 최대일과 함께 넣는다',
+    example: 7,
+    nullable: true,
+  })
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  @IsOptional()
+  dispatchMinDays?: number | null;
+
+  @ApiPropertyOptional({
+    description: '예상 출고 최대일 (달력일)',
+    example: 14,
+    nullable: true,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  @IsOptional()
+  dispatchMaxDays?: number | null;
+
+  @ApiPropertyOptional({
+    description: '포장 포함 무게 (g). 옵션이 달라도 상품 하나에 값 하나',
+    example: 850,
+    nullable: true,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(1000000)
+  @IsOptional()
+  weightG?: number | null;
+
+  @ApiPropertyOptional({
+    description: '포장 크기 1 (cm, 소수는 올림). 세 변을 함께 넣는다',
+    example: 30,
+    nullable: true,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  @IsOptional()
+  packageLengthCm?: number | null;
+
+  @ApiPropertyOptional({
+    description: '포장 크기 2 (cm)',
+    example: 25,
+    nullable: true,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  @IsOptional()
+  packageWidthCm?: number | null;
+
+  @ApiPropertyOptional({
+    description: '포장 크기 3 (cm)',
+    example: 10,
+    nullable: true,
+  })
+  @IsInt()
+  @Min(1)
+  @Max(1000)
+  @IsOptional()
+  packageHeightCm?: number | null;
+
+  /** 여섯 값과 출고처만 뽑는다. 보내지 않은 필드는 undefined 라 저장할 때 건너뛴다 */
+  static pick(source: AdminProductDispatchInfo): AdminProductDispatchInfo {
+    return {
+      shipFrom: source.shipFrom,
+      dispatchMinDays: source.dispatchMinDays,
+      dispatchMaxDays: source.dispatchMaxDays,
+      weightG: source.weightG,
+      packageLengthCm: source.packageLengthCm,
+      packageWidthCm: source.packageWidthCm,
+      packageHeightCm: source.packageHeightCm,
+    };
+  }
+}
 
 export class GetAdminProductItemResponse {
   @ApiProperty({
@@ -167,7 +264,7 @@ export class GetAdminProductVariantResponse {
   }
 }
 
-export class GetAdminProductItemInfoResponse {
+export class GetAdminProductItemInfoResponse extends AdminProductDispatchInfo {
   @ApiProperty({
     description: '상품 아이템 ID',
     example: 1,
@@ -341,6 +438,7 @@ export class GetAdminProductItemInfoResponse {
       discountPrice: entity.discountPrice,
       shippingCost: entity.shippingCost,
       shippingInfo: entity.shippingInfo,
+      ...AdminProductDispatchInfo.pick(entity),
       imageUrlList: entity.images.map((v) => v.getImage()),
       variantList: entity.variants.map((v) =>
         GetAdminProductVariantResponse.from(v, optionValueList),
@@ -395,7 +493,7 @@ export class PostAdminProductVariantRequest {
   optionValueIdList: number[];
 }
 
-export class PostAdminProductItemRequest {
+export class PostAdminProductItemRequest extends AdminProductDispatchInfo {
   @ApiProperty({
     description: '상품 ID',
     example: 11,
@@ -545,7 +643,7 @@ export class PatchAdminProductVariantRequest {
   optionValueIdList?: number[];
 }
 
-export class PatchAdminProductItemRequest {
+export class PatchAdminProductItemRequest extends AdminProductDispatchInfo {
   @ApiPropertyOptional({
     description: '상품 ID',
     example: 11,
@@ -608,7 +706,8 @@ export class PatchAdminProductItemRequest {
   imageUrlList?: string[];
 
   @ApiPropertyOptional({
-    description: '상품 옵션 목록',
+    description:
+      '상품 옵션 목록. 보내면 기존 옵션을 지우고 새로 만든다. 생략하면 그대로 둔다',
     example: [
       {
         sku: 'NK-TS-RED-M',
@@ -646,5 +745,5 @@ export class PatchAdminProductItemRequest {
   @ValidateNested({ each: true })
   @Type(() => PatchAdminProductVariantRequest)
   @IsOptional()
-  variantList: PatchAdminProductVariantRequest[];
+  variantList?: PatchAdminProductVariantRequest[];
 }

@@ -48,6 +48,7 @@ import {
   UserOrderInvoiceRequest,
 } from '../../invoice/invoice.dto';
 import { GetOrderPaymentResponse } from '../../payment/payment.dto';
+import { GetDispatchInfoResponse } from '../../shipping/shipping.dto';
 import { CartAmountDto } from '../cart/cart.calculator';
 import {
   GetUserCartBrandGroupResponse,
@@ -439,7 +440,15 @@ export class GetUserOrderItemResponse {
   @ApiProperty({ description: '라인 금액', example: 2560 })
   totalPrice: number;
 
-  static from(entity: OrderItemEntity) {
+  @ApiProperty({
+    description:
+      '주문 시점의 배송 구분·예상 출고일. 출고처 입력 전 주문이면 null',
+    type: GetDispatchInfoResponse,
+    nullable: true,
+  })
+  dispatch: GetDispatchInfoResponse | null;
+
+  static from(entity: OrderItemEntity, language?: LanguageCode) {
     return plainToInstance(this, {
       orderItemId: entity.id,
       productItemId: entity.productItemId,
@@ -452,6 +461,7 @@ export class GetUserOrderItemResponse {
       unitDiscountPrice: entity.unitDiscountPrice,
       quantity: entity.quantity,
       totalPrice: entity.totalPrice,
+      dispatch: GetDispatchInfoResponse.from(entity, language),
     });
   }
 }
@@ -732,7 +742,7 @@ export class GetUserOrderResponse {
         ? GetOrderInvoiceResponse.from(entity.invoice)
         : null,
       items: (entity.items ?? []).map((item) =>
-        GetUserOrderItemResponse.from(item),
+        GetUserOrderItemResponse.from(item, language),
       ),
       shipping: this.toShipping(entity),
     });
@@ -931,7 +941,7 @@ export class GetUserOrderListItemResponse {
       representativeOptionText: first?.optionTextSnapshot ?? null,
       itemCount: entity.items?.length ?? 0,
       items: (entity.items ?? []).map((item) =>
-        GetUserOrderItemResponse.from(item),
+        GetUserOrderItemResponse.from(item, language),
       ),
     });
   }

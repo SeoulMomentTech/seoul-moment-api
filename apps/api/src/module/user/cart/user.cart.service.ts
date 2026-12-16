@@ -277,7 +277,7 @@ export class UserCartService {
       ),
     );
 
-    const [brandTexts, productTexts, optionValueTexts] = await Promise.all([
+    const texts = await Promise.all([
       this.languageRepositoryService.findMultilingualTextsByEntities(
         EntityType.BRAND,
         brandIds,
@@ -295,7 +295,7 @@ export class UserCartService {
       ),
     ]);
 
-    return CartTextBundleDto.from(brandTexts, productTexts, optionValueTexts);
+    return CartTextBundleDto.from(...texts, language);
   }
 
   buildBrandGroups(

@@ -283,6 +283,7 @@ export class ProductService {
       optionValueMap,
       relate,
       likeCounts.getCount(productDetail.id),
+      language,
     );
   }
 

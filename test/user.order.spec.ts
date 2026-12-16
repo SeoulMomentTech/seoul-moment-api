@@ -737,6 +737,65 @@ describe('UserOrderController (E2E)', () => {
         .set('Authorization', `Bearer ${oneTimeToken}`);
       expect(detail.status).toBe(200);
       expect(detail.body.data.items[0].totalPrice).toBe(500);
+      // 출고처를 넣기 전에 들어온 주문
+      expect(detail.body.data.items[0].dispatch).toBeNull();
+    });
+
+    it('출고 정보는 주문서에 보이고, 주문 뒤 상품을 고쳐도 주문 내역은 그대로다', async () => {
+      // Given - 한국 출고 7~14일
+      const { userId, oneTimeToken } = await signUpAndLogin();
+      await setUserProfile(userId);
+      const { productItemId, productVariantId } = await createVariant({
+        price: 500,
+      });
+      await dataSource.query(
+        `UPDATE product_item SET ship_from = 'KOREA', dispatch_min_days = 7, dispatch_max_days = 14 WHERE id = $1`,
+        [productItemId],
+      );
+      const label = '해외배송 · 7~14일 내 출고 예정';
+      const items = [{ productVariantId, quantity: 1 }];
+
+      const previewRes = await preview(oneTimeToken, {
+        items,
+        ...MAIN_ISLAND,
+      });
+      expect(previewRes.body.data.brandGroups[0].items[0].dispatch.label).toBe(
+        label,
+      );
+
+      const orderRes = await createOrder(oneTimeToken, {
+        items,
+        paymentMethod: 'LINE_PAY',
+        useDefaultShipping: true,
+      });
+
+      // 주문목록은 결제 전 주문을 보여주지 않는다
+      await dataSource.query(
+        `UPDATE "order" SET status = 'PAID' WHERE id = $1`,
+        [orderRes.body.data.orderId],
+      );
+
+      // When - 주문 뒤에 대만 창고 출고로 바꾼다
+      await dataSource.query(
+        `UPDATE product_item SET ship_from = 'TAIWAN_WAREHOUSE', dispatch_min_days = NULL, dispatch_max_days = NULL WHERE id = $1`,
+        [productItemId],
+      );
+
+      // Then
+      const get = (path: string) =>
+        request(app.getHttpServer())
+          .get(`${ORDER_BASE}${path}`)
+          .set('Authorization', `Bearer ${oneTimeToken}`);
+      const detail = await get(`/${orderRes.body.data.orderId}`);
+      const list = await get('');
+
+      expect(detail.body.data.items[0].dispatch).toEqual({
+        isOverseas: true,
+        minDays: 7,
+        maxDays: 14,
+        label,
+      });
+      expect(list.body.data.list[0].items[0].dispatch.label).toBe(label);
     });
   });
 

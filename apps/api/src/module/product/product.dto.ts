@@ -10,6 +10,7 @@ import { ProductExternalEntity } from '@app/repository/entity/product-external.e
 import { ProductFilterEntity } from '@app/repository/entity/product-filter.entity';
 import { ProductItemEntity } from '@app/repository/entity/product-item.entity';
 import { VariantOptionEntity } from '@app/repository/entity/variant-option.entity';
+import { LanguageCode } from '@app/repository/enum/language.enum';
 import { OptionUiType } from '@app/repository/enum/option.enum';
 import { ProductSortColumn } from '@app/repository/enum/product.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -27,6 +28,7 @@ import {
 } from 'class-validator';
 
 import { MultilingualFieldDto } from '../dto/multilingual.dto';
+import { GetDispatchInfoResponse } from '../shipping/shipping.dto';
 
 export class GetProductBannerByBrandResponse {
   @ApiProperty({
@@ -574,6 +576,13 @@ export class GetProductDetailResponse {
   shippingInfo: number;
 
   @ApiProperty({
+    description: '배송 구분·예상 출고일. 출고처 입력 전이면 null',
+    type: GetDispatchInfoResponse,
+    nullable: true,
+  })
+  dispatch: GetDispatchInfoResponse | null;
+
+  @ApiProperty({
     description: '배송비',
     example: 3000,
   })
@@ -699,6 +708,7 @@ export class GetProductDetailResponse {
     option: Record<string, any>,
     relate: GetProductResponse[],
     likeCount: number,
+    language?: LanguageCode,
   ) {
     const name = MultilingualFieldDto.fromByEntityList(
       multilingualText.product,
@@ -727,6 +737,7 @@ export class GetProductDetailResponse {
       discountPrice: entity.discountPrice,
       origin: origin.getContent(),
       shippingInfo: entity.shippingInfo,
+      dispatch: GetDispatchInfoResponse.from(entity, language),
       shippingCost: entity.shippingCost,
       option,
       like: likeCount,

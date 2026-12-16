@@ -22,6 +22,7 @@ import { plainToInstance } from 'class-transformer';
 import { Transactional } from 'typeorm-transactional';
 
 import {
+  AdminProductDispatchInfo,
   GetAdminProductItemInfoResponse,
   GetAdminProductItemRequest,
   GetAdminProductItemResponse,
@@ -149,6 +150,7 @@ export class AdminProductItemService {
 
   @Transactional()
   async postAdminProductItem(dto: PostAdminProductItemRequest) {
+    this.assertDispatchInfo(dto);
     await this.productRepositoryService.getProductByProductId(dto.productId);
     const productItemEntity =
       await this.productRepositoryService.insertProductItem(
@@ -159,6 +161,7 @@ export class AdminProductItemService {
           discountPrice: dto.discountPrice,
           shippingCost: dto.shippingCost,
           shippingInfo: dto.shippingInfo,
+          ...AdminProductDispatchInfo.pick(dto),
         }),
       );
 
@@ -247,7 +250,9 @@ export class AdminProductItemService {
 
   @Transactional()
   async patchAdminProductItem(id: number, dto: PatchAdminProductItemRequest) {
-    await this.productRepositoryService.getProductItemById(id);
+    const productItem =
+      await this.productRepositoryService.getProductItemById(id);
+    this.assertDispatchInfo(dto, productItem);
 
     const updateDto: UpdateProductItemDto = {
       id,
@@ -256,6 +261,7 @@ export class AdminProductItemService {
       discountPrice: dto.discountPrice,
       shippingCost: dto.shippingCost,
       shippingInfo: dto.shippingInfo,
+      ...AdminProductDispatchInfo.pick(dto),
     };
 
     await this.productRepositoryService.updateProductItem(updateDto);
@@ -264,9 +270,43 @@ export class AdminProductItemService {
       await this.updateProductItemImage(id, dto.imageUrlList);
     }
 
-    await this.productRepositoryService.deleteProductVariant(id);
+    // 옵션을 지우고 다시 만들면 SKU ID 가 바뀌어 장바구니가 끊긴다. 보냈을 때만 바꾼다
+    if (dto.variantList) {
+      await this.productRepositoryService.deleteProductVariant(id);
+      await this.patchAdminProductVariant(id, dto.variantList);
+    }
+  }
 
-    await this.patchAdminProductVariant(id, dto.variantList);
+  /** 일부만 고칠 때는 저장돼 있던 값과 합쳐서 본다 */
+  private assertDispatchInfo(
+    dto: AdminProductDispatchInfo,
+    saved?: AdminProductDispatchInfo,
+  ) {
+    const value = (key: keyof AdminProductDispatchInfo) =>
+      (dto[key] === undefined ? saved?.[key] : dto[key]) ?? null;
+    const filled = (keys: (keyof AdminProductDispatchInfo)[]) =>
+      keys.filter((key) => value(key) !== null).length;
+
+    if (
+      filled(['dispatchMinDays', 'dispatchMaxDays']) === 1 ||
+      Number(value('dispatchMinDays')) > Number(value('dispatchMaxDays'))
+    ) {
+      throw new ServiceError(
+        '예상 출고 최소일·최대일은 함께 넣고, 최소일이 최대일보다 클 수 없습니다.',
+        ServiceErrorCode.BAD_REQUEST,
+      );
+    }
+
+    if (
+      ![0, 3].includes(
+        filled(['packageLengthCm', 'packageWidthCm', 'packageHeightCm']),
+      )
+    ) {
+      throw new ServiceError(
+        '포장 크기는 세 변을 모두 넣어야 합니다.',
+        ServiceErrorCode.BAD_REQUEST,
+      );
+    }
   }
 
   async deleteAdminProductItem(id: number) {

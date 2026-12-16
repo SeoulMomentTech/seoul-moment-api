@@ -1,5 +1,6 @@
 import { MultilingualTextEntity } from '@app/repository/entity/multilingual-text.entity';
 import { ProductVariantEntity } from '@app/repository/entity/product-variant.entity';
+import { LanguageCode } from '@app/repository/enum/language.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { plainToInstance, Transform, Type } from 'class-transformer';
 import {
@@ -20,6 +21,7 @@ import {
   CartLineAmountDto,
 } from './cart.calculator';
 import { MultilingualFieldDto } from '../../dto/multilingual.dto';
+import { GetDispatchInfoResponse } from '../../shipping/shipping.dto';
 
 /** 한 번에 담을 수 있는 최대 수량. 오타로 999999 가 들어오는 것을 막는다 */
 export const MAX_CART_QUANTITY = 999;
@@ -87,16 +89,19 @@ export class CartTextBundleDto {
   brandTexts: MultilingualTextEntity[] = [];
   productTexts: MultilingualTextEntity[] = [];
   optionTexts: OptionTextCollectionDto = OptionTextCollectionDto.from([]);
+  language?: LanguageCode;
 
   static from(
     brandTexts: MultilingualTextEntity[],
     productTexts: MultilingualTextEntity[],
     optionValueTexts: MultilingualTextEntity[],
+    language?: LanguageCode,
   ): CartTextBundleDto {
     const dto = new CartTextBundleDto();
     dto.brandTexts = brandTexts;
     dto.productTexts = productTexts;
     dto.optionTexts = OptionTextCollectionDto.from(optionValueTexts);
+    dto.language = language;
 
     return dto;
   }
@@ -310,6 +315,13 @@ export class GetUserCartItemResponse {
   })
   isAvailable: boolean;
 
+  @ApiProperty({
+    description: '배송 구분·예상 출고일. 출고처 입력 전이면 null',
+    type: GetDispatchInfoResponse,
+    nullable: true,
+  })
+  dispatch: GetDispatchInfoResponse | null;
+
   static from(line: CartLineAmountDto, texts: CartTextBundleDto) {
     const variant = line.cartItem.productVariant;
     const productItem = variant?.productItem;
@@ -328,6 +340,7 @@ export class GetUserCartItemResponse {
       stockQuantity: line.getStockQuantity(),
       isSoldOut: line.isSoldOut,
       isAvailable: line.isAvailable,
+      dispatch: GetDispatchInfoResponse.from(productItem, texts.language),
     });
   }
 }

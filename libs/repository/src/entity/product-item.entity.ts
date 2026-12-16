@@ -16,7 +16,7 @@ import { ProductVariantEntity } from './product-variant.entity';
 import { ProductEntity } from './product.entity';
 import { UserProductLikeEntity } from './user-product-like.entity';
 import { UserRecentEntity } from './user.recent.entity';
-import { ProductItemStatus } from '../enum/product.enum';
+import { ProductItemStatus, ShipFrom } from '../enum/product.enum';
 
 @Entity('product_item')
 @Index(['productId'])
@@ -68,6 +68,56 @@ export class ProductItemEntity extends CommonEntity {
     comment: '배송출고 정보',
   })
   shippingInfo: number;
+
+  @Column('enum', {
+    name: 'ship_from',
+    enum: ShipFrom,
+    nullable: true,
+    comment: '출고처. 입력 전이면 NULL',
+  })
+  shipFrom: ShipFrom | null;
+
+  @Column('int', {
+    name: 'dispatch_min_days',
+    nullable: true,
+    comment: '예상 출고 최소일 (달력일)',
+  })
+  dispatchMinDays: number | null;
+
+  @Column('int', {
+    name: 'dispatch_max_days',
+    nullable: true,
+    comment: '예상 출고 최대일 (달력일)',
+  })
+  dispatchMaxDays: number | null;
+
+  @Column('int', {
+    name: 'weight_g',
+    nullable: true,
+    comment: '포장 포함 무게 (g). 배송비 계산 기준',
+  })
+  weightG: number | null;
+
+  @Column('int', {
+    name: 'package_length_cm',
+    nullable: true,
+    comment: '포장 크기 (cm, 올림)',
+  })
+  packageLengthCm: number | null;
+
+  @Column('int', {
+    name: 'package_width_cm',
+    nullable: true,
+    comment: '포장 크기 (cm, 올림)',
+  })
+  packageWidthCm: number | null;
+
+  @Column('int', {
+    name: 'package_height_cm',
+    nullable: true,
+    comment: '포장 크기 (cm, 올림)',
+  })
+  packageHeightCm: number | null;
 
   @Column('boolean', {
     default: false,

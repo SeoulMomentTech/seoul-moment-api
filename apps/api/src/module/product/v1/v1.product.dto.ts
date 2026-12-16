@@ -3,6 +3,7 @@ import { ProductVariantStatus } from '@app/repository/enum/product.enum';
 import { ApiProperty } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
 
+import { GetDispatchInfoResponse } from '../../shipping/shipping.dto';
 import {
   GetProductDetailBrand,
   GetProductDetailExternal,
@@ -98,6 +99,13 @@ export class V1GetProductDetailResponse {
   shippingInfo: number;
 
   @ApiProperty({
+    description: '배송 구분·예상 출고일. 출고처 입력 전이면 null',
+    type: GetDispatchInfoResponse,
+    nullable: true,
+  })
+  dispatch: GetDispatchInfoResponse | null;
+
+  @ApiProperty({
     description: '상품 옵션 목록 (축별 값. 조합은 variants 를 볼 것)',
     example: {
       color: [{ id: 1, value: '빨강' }],
@@ -165,6 +173,7 @@ export class V1GetProductDetailResponse {
       discountPrice: base.discountPrice,
       origin: base.origin,
       shippingInfo: base.shippingInfo,
+      dispatch: base.dispatch,
       option: base.option,
       variants,
       like: base.like,

@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 
+import { getAdminToken } from './setup/auth.helper';
 import { getDataSource, truncateTables } from './setup/db.helper';
 import { closeTestApp, getTestApp } from './setup/test-app';
 import { EntityType } from '../libs/repository/src/enum/entity.enum';
@@ -223,6 +224,145 @@ describe('V1ProductController (E2E)', () => {
     // Then - 배송비는 배송지로 정해지므로 상품별 값을 노출하지 않는다
     expect(res.body.data.shippingCost).toBeUndefined();
     expect(res.body.data.shippingInfo).toBe(3);
+  });
+
+  // -------------------------------------------------------------------------
+  describe('출고처·예상 출고일', () => {
+    const patchItem = async (body: object) =>
+      request(app.getHttpServer())
+        .patch(`/admin/product/item/${productItemId}`)
+        .set('Authorization', `Bearer ${await getAdminToken(app)}`)
+        .send(body);
+
+    it('입력 전이면 dispatch 는 null 이다', async () => {
+      const res = await getV1(productItemId);
+
+      expect(res.body.data.dispatch).toBeNull();
+    });
+
+    it('관리자가 출고 정보만 고치면 상품상세에 보이고 옵션은 그대로다', async () => {
+      // When - variantList 없이 보낸다
+      const patched = await patchItem({
+        shipFrom: 'KOREA',
+        dispatchMinDays: 7,
+        dispatchMaxDays: 14,
+        weightG: 850,
+        packageLengthCm: 30,
+        packageWidthCm: 25,
+        packageHeightCm: 10,
+      });
+      expect(patched.status).toBe(202);
+
+      // Then - 고객 화면
+      const res = await getV1(productItemId);
+      expect(res.body.data.dispatch).toEqual({
+        isOverseas: true,
+        minDays: 7,
+        maxDays: 14,
+        label: '해외배송 · 7~14일 내 출고 예정',
+      });
+      expect(res.body.data.price).toBe(1400);
+      // SKU ID 가 그대로여야 장바구니가 끊기지 않는다
+      expect(res.body.data.variants.map((v: any) => v.id).sort()).toEqual(
+        [ivoryMVariantId, ivoryLVariantId].sort(),
+      );
+
+      const zh = await request(app.getHttpServer())
+        .get(`/product/v1/${productItemId}`)
+        .set('Accept-language', LanguageCode.TAIWAN);
+      expect(zh.body.data.dispatch.label).toBe('海外配送 · 預計 7~14 天內出貨');
+      // 무게·크기·출고처 원본은 고객 응답에 넣지 않는다
+      expect(res.body.data.weightG).toBeUndefined();
+      expect(res.body.data.shipFrom).toBeUndefined();
+    });
+
+    it('대만 창고·파트너 출고는 대만배송으로 보인다', async () => {
+      for (const shipFrom of ['TAIWAN_WAREHOUSE', 'TAIWAN_PARTNER']) {
+        expect((await patchItem({ shipFrom })).status).toBe(202);
+
+        const res = await getV1(productItemId);
+        expect(res.body.data.dispatch).toEqual({
+          isOverseas: false,
+          minDays: null,
+          maxDays: null,
+          label: '대만배송',
+        });
+      }
+    });
+
+    it('최소일만 넣거나, 최소일이 더 크거나, 크기를 일부만 넣으면 400이다', async () => {
+      expect((await patchItem({ dispatchMinDays: 7 })).status).toBe(400);
+      expect(
+        (await patchItem({ dispatchMinDays: 14, dispatchMaxDays: 7 })).status,
+      ).toBe(400);
+      expect((await patchItem({ packageLengthCm: 30 })).status).toBe(400);
+      expect((await patchItem({ weightG: 0 })).status).toBe(400);
+
+      // 저장된 값과 합쳐서 본다 — 7~14 에서 최소일만 20 으로 올리면 거절
+      expect(
+        (await patchItem({ dispatchMinDays: 7, dispatchMaxDays: 14 })).status,
+      ).toBe(202);
+      expect((await patchItem({ dispatchMinDays: 20 })).status).toBe(400);
+      expect((await patchItem({ dispatchMinDays: 10 })).status).toBe(202);
+    });
+
+    it('상품 아이템을 만들 때 출고 정보를 함께 저장한다', async () => {
+      const [{ product_id: productId }] = await dataSource.query(
+        `SELECT product_id FROM product_item WHERE id = $1`,
+        [productItemId],
+      );
+      const post = async (extra: object) =>
+        request(app.getHttpServer())
+          .post('/admin/product/item')
+          .set('Authorization', `Bearer ${await getAdminToken(app)}`)
+          .send({
+            productId,
+            mainImageUrl: '/a.png',
+            price: 1000,
+            shippingCost: 0,
+            shippingInfo: 0,
+            variantList: [],
+            ...extra,
+          });
+
+      const created = await post({
+        shipFrom: 'TAIWAN_WAREHOUSE',
+        dispatchMinDays: 1,
+        dispatchMaxDays: 3,
+        weightG: 500,
+      });
+      expect(created.status).toBe(201);
+      expect((await post({ dispatchMaxDays: 3 })).status).toBe(400);
+
+      const rows = await dataSource.query(
+        `SELECT ship_from, dispatch_min_days, dispatch_max_days, weight_g
+           FROM product_item WHERE id <> $1`,
+        [productItemId],
+      );
+      expect(rows).toEqual([
+        {
+          ship_from: 'TAIWAN_WAREHOUSE',
+          dispatch_min_days: 1,
+          dispatch_max_days: 3,
+          weight_g: 500,
+        },
+      ]);
+    });
+
+    it('관리자 상세에서 입력한 값을 다시 읽고, null 로 비울 수 있다', async () => {
+      await patchItem({ shipFrom: 'KOREA', weightG: 850 });
+      const read = async () =>
+        (
+          await request(app.getHttpServer())
+            .get(`/admin/product/item/${productItemId}`)
+            .set('Authorization', `Bearer ${await getAdminToken(app)}`)
+        ).body.data;
+
+      expect(await read()).toMatchObject({ shipFrom: 'KOREA', weightG: 850 });
+
+      await patchItem({ weightG: null });
+      expect(await read()).toMatchObject({ shipFrom: 'KOREA', weightG: null });
+    });
   });
 
   it('기존 v0 응답은 그대로 유지된다 (shippingCost 포함, variants 없음)', async () => {

@@ -10,6 +10,7 @@ import {
 import { CommonEntity } from './common.entity';
 import { OrderEntity } from './order.entity';
 import { ProductVariantEntity } from './product-variant.entity';
+import { ShipFrom } from '../enum/product.enum';
 
 /**
  * 주문 라인.
@@ -133,6 +134,28 @@ export class OrderItemEntity extends CommonEntity {
     comment: '라인 금액 (unit_discount_price * quantity)',
   })
   totalPrice: number;
+
+  @Column('enum', {
+    name: 'ship_from',
+    enum: ShipFrom,
+    nullable: true,
+    comment: '주문 시점 출고처. 입력 전이면 NULL',
+  })
+  shipFrom: ShipFrom | null;
+
+  @Column('int', {
+    name: 'dispatch_min_days',
+    nullable: true,
+    comment: '주문 시점 예상 출고 최소일 (달력일)',
+  })
+  dispatchMinDays: number | null;
+
+  @Column('int', {
+    name: 'dispatch_max_days',
+    nullable: true,
+    comment: '주문 시점 예상 출고 최대일 (달력일)',
+  })
+  dispatchMaxDays: number | null;
 
   @ManyToOne(() => OrderEntity, (order) => order.items, {
     onDelete: 'CASCADE',

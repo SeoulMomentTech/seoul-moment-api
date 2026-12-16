@@ -218,6 +218,10 @@ describe('GuestCartController (E2E)', () => {
         price: 1100,
         stockQuantity: 5,
       });
+      await dataSource.query(
+        `UPDATE product_item SET ship_from = 'TAIWAN_WAREHOUSE', dispatch_min_days = 3, dispatch_max_days = 3 WHERE id = $1`,
+        [productItemId],
+      );
       const created = await addItems(undefined, [
         { productVariantId, quantity: 1 },
       ]);
@@ -226,7 +230,7 @@ describe('GuestCartController (E2E)', () => {
       const res = await request(app.getHttpServer())
         .get(BASE_URL)
         .set(GUEST_HEADER, created.body.data.guestId)
-        .set('Accept-language', 'ko');
+        .set('Accept-language', 'zh-TW');
 
       // Then
       expect(res.status).toBe(200);
@@ -242,6 +246,7 @@ describe('GuestCartController (E2E)', () => {
       expect(line.productVariantId).toBe(productVariantId);
       expect(line.quantity).toBe(1);
       expect(line.cartItemId).toBeNull();
+      expect(line.dispatch.label).toBe('台灣配送 · 預計 3 天內出貨');
     });
 
     it('게스트 ID 가 없으면 빈 장바구니를 돌려준다', async () => {

@@ -7,6 +7,7 @@ import {
   PaymentMethod,
   PurchaseStatus,
 } from '../enum/order.enum';
+import { ShipFrom } from '../enum/product.enum';
 
 /** 결제 후 발주 가능까지 기다리는 시간 (명세 v6 §9A.4). 서버 시각 기준이다 */
 export const FULFILLMENT_WAIT_MS = 24 * 60 * 60 * 1000;
@@ -156,6 +157,46 @@ export function getPaymentMethodLabel(
   );
 
   return found ? `ECPay (${pick(found[1], language)})` : 'ECPay';
+}
+
+const DISPATCH_TEXT: Record<
+  LanguageCode,
+  { taiwan: string; overseas: string; days: (range: string) => string }
+> = {
+  [LanguageCode.KOREAN]: {
+    taiwan: '대만배송',
+    overseas: '해외배송',
+    days: (range) => `${range}일 내 출고 예정`,
+  },
+  [LanguageCode.ENGLISH]: {
+    taiwan: 'Ships from Taiwan',
+    overseas: 'Ships from overseas',
+    days: (range) => `Dispatches in ${range} days`,
+  },
+  [LanguageCode.TAIWAN]: {
+    taiwan: '台灣配送',
+    overseas: '海外配送',
+    days: (range) => `預計 ${range} 天內出貨`,
+  },
+};
+
+/** 해외배송 · 7~14일 내 출고 예정. 출고일(달력일)을 아직 안 넣었으면 앞부분만 준다 */
+export function getDispatchLabel(
+  shipFrom: ShipFrom,
+  minDays: number | null,
+  maxDays: number | null,
+  language?: LanguageCode,
+): string {
+  const text = DISPATCH_TEXT[language] ?? DISPATCH_TEXT[DEFAULT_LANGUAGE];
+  const place = shipFrom === ShipFrom.KOREA ? text.overseas : text.taiwan;
+
+  if (minDays === null || maxDays === null) {
+    return place;
+  }
+
+  const range = minDays === maxDays ? `${maxDays}` : `${minDays}~${maxDays}`;
+
+  return `${place} · ${text.days(range)}`;
 }
 
 export function getDeliveryStageLabel(

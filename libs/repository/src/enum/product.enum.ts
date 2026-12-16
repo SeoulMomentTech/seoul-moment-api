@@ -37,6 +37,13 @@ export enum ProductImageType {
   THUMBNAIL = 'THUMBNAIL', // 썸네일 이미지 (작은 미리보기)
 }
 
+/** 출고처. 제조국(원산지)과 별개다. 한국 출고만 해외배송이고 나머지는 대만배송이다 */
+export enum ShipFrom {
+  KOREA = 'KOREA', // 한국 출고
+  TAIWAN_WAREHOUSE = 'TAIWAN_WAREHOUSE', // 대만 자체 창고
+  TAIWAN_PARTNER = 'TAIWAN_PARTNER', // 대만 파트너 직출고
+}
+
 export enum ProductSortColumn {
   CREATE = 'createDate',
   PRICE = 'price',
