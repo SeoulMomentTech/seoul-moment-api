@@ -360,6 +360,17 @@ describe('V1ProductController (E2E)', () => {
 
       expect(await read()).toMatchObject({ shipFrom: 'KOREA', weightG: 850 });
 
+      // 목록에서도 어느 상품이 미입력인지 보인다
+      const list = await request(app.getHttpServer())
+        .get('/admin/product/item')
+        .set('Authorization', `Bearer ${await getAdminToken(app)}`);
+      expect(list.body.data.list[0]).toMatchObject({
+        productName: '코튼 트윌 오버셔츠',
+        shipFrom: 'KOREA',
+        weightG: 850,
+        dispatchMinDays: null,
+      });
+
       await patchItem({ weightG: null });
       expect(await read()).toMatchObject({ shipFrom: 'KOREA', weightG: null });
     });

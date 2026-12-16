@@ -31,6 +31,7 @@ import {
   PostAdminProductItemRequest,
   PostAdminProductVariantRequest,
 } from './admin.produict.item.dto';
+import { MultilingualFieldDto } from '../../../dto/multilingual.dto';
 
 @Injectable()
 export class AdminProductItemService {
@@ -53,9 +54,22 @@ export class AdminProductItemService {
         request.search,
       );
 
+    const texts =
+      await this.languageRepositoryService.findMultilingualTextsByEntities(
+        EntityType.PRODUCT,
+        productItems.map((productItem) => productItem.productId),
+        LanguageCode.KOREAN,
+      );
+
     return [
       productItems.map((productItem) =>
-        GetAdminProductItemResponse.from(productItem),
+        GetAdminProductItemResponse.from(
+          productItem,
+          MultilingualFieldDto.fromByEntityList(
+            texts.filter((text) => text.entityId === productItem.productId),
+            'name',
+          ).getContent(),
+        ),
       ),
       count,
     ];

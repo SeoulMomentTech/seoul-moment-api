@@ -114,7 +114,7 @@ export class AdminProductDispatchInfo {
   }
 }
 
-export class GetAdminProductItemResponse {
+export class GetAdminProductItemResponse extends AdminProductDispatchInfo {
   @ApiProperty({
     description: '상품 아이템 ID',
     example: 1,
@@ -128,6 +128,13 @@ export class GetAdminProductItemResponse {
   @IsInt()
   @IsDefined()
   productId: number;
+
+  @ApiProperty({
+    description: '상품 이름 (한국어)',
+    example: '코튼 트윌 오버셔츠',
+    nullable: true,
+  })
+  productName: string | null;
 
   @ApiProperty({
     description: '이미지 URL',
@@ -173,10 +180,11 @@ export class GetAdminProductItemResponse {
   })
   updateDate: Date;
 
-  static from(entity: ProductItemEntity) {
+  static from(entity: ProductItemEntity, productName: string | null) {
     return plainToInstance(this, {
       id: entity.id,
       productId: entity.productId,
+      productName,
       imageUrl: entity.getMainImage(),
       colorCode:
         entity.variants.flatMap((v) =>
@@ -186,6 +194,7 @@ export class GetAdminProductItemResponse {
         )[0] || null,
       price: entity.price,
       discountPrice: entity.discountPrice,
+      ...AdminProductDispatchInfo.pick(entity),
     });
   }
 }
