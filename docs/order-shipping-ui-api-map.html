@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>주문배송 개편: 화면별 API 지도</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* ============================================================
+   Seoul Moment — 화면별 API 지도
+   왼쪽: 실제 붙을 UI. 오른쪽: 그 요소가 부르는 API.
+   번호(핀)가 좌우를 잇는다. 호버하면 짝이 같이 켜진다.
+   ============================================================ */
+:root{
+  --paper:#f6f7f8; --surface:#fff; --sunken:#eff1f3; --field:#f4f6f7;
+  --ink:#14171b; --ink-2:#4a525c; --ink-3:#7d8894;
+  --rule:#dfe3e8; --rule-soft:#eaedf0;
+  --accent:#d4600c; --accent-ink:#a84c09; --accent-bg:#fdf1e7;
+  --slate:#4d6b79; --slate-bg:#e9f0f2;
+  --green:#2f7d5d; --green-bg:#e6f2ec;
+  --red:#b0413a; --red-bg:#fbecea;
+  --shadow:0 1px 2px rgba(20,23,27,.05);
+  --lift:0 6px 24px rgba(20,23,27,.08);
+  --sans:"IBM Plex Sans KR","IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --wrap:1180px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#111417; --surface:#181c20; --sunken:#14181b; --field:#1e2429;
+  --ink:#e7eaee; --ink-2:#a2acb7; --ink-3:#78838e;
+  --rule:#2b3138; --rule-soft:#23282e;
+  --accent:#f5883c; --accent-ink:#f7a163; --accent-bg:#2d1d11;
+  --slate:#8bb0bf; --slate-bg:#17242a;
+  --green:#63b891; --green-bg:#14251d;
+  --red:#e0837c; --red-bg:#2a1614;
+  --shadow:0 1px 2px rgba(0,0,0,.4); --lift:0 6px 24px rgba(0,0,0,.5);
+}}
+:root[data-theme="dark"]{
+  --paper:#111417; --surface:#181c20; --sunken:#14181b; --field:#1e2429;
+  --ink:#e7eaee; --ink-2:#a2acb7; --ink-3:#78838e;
+  --rule:#2b3138; --rule-soft:#23282e;
+  --accent:#f5883c; --accent-ink:#f7a163; --accent-bg:#2d1d11;
+  --slate:#8bb0bf; --slate-bg:#17242a;
+  --green:#63b891; --green-bg:#14251d;
+  --red:#e0837c; --red-bg:#2a1614;
+  --shadow:0 1px 2px rgba(0,0,0,.4); --lift:0 6px 24px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+     font-size:15px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 28px}
+code,kbd{font-family:var(--mono);font-size:.86em}
+
+/* ---------- 표지 ---------- */
+.cover{padding:64px 0 40px}
+.eyebrow{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:600;margin:0 0 12px}
+.cover h1{font-size:36px;line-height:1.24;margin:0 0 14px;letter-spacing:-.02em;font-weight:700}
+.cover .lede{font-size:16px;color:var(--ink-2);margin:0;max-width:60ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.meta span{font-size:12px;font-family:var(--mono);background:var(--surface);border:1px solid var(--rule);
+           border-radius:999px;padding:4px 11px;color:var(--ink-2)}
+
+/* ---------- 공통 규칙 카드 ---------- */
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:34px 0 8px}
+.rule-card{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;box-shadow:var(--shadow)}
+.rule-card h4{margin:0 0 5px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.rule-card p{margin:0;font-size:13.5px;color:var(--ink-2)}
+.rule-card p code{color:var(--ink);background:var(--sunken);padding:1px 5px;border-radius:4px}
+
+/* ---------- 목차 ---------- */
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 10px;padding-bottom:34px;border-bottom:1px solid var(--rule)}
+.toc a{font-size:13px;text-decoration:none;color:var(--ink-2);border:1px solid var(--rule);background:var(--surface);
+       border-radius:8px;padding:6px 12px;transition:.14s}
+.toc a:hover{border-color:var(--accent);color:var(--accent-ink)}
+.toc a b{font-family:var(--mono);color:var(--ink-3);margin-right:7px;font-weight:500}
+
+/* ---------- 화면 섹션 ---------- */
+.screen{padding:48px 0;border-bottom:1px solid var(--rule)}
+.screen-head{display:flex;align-items:baseline;gap:14px;margin-bottom:26px;flex-wrap:wrap}
+.screen-head .no{font-family:var(--mono);font-size:12px;font-weight:500;color:#fff;background:var(--accent);
+                 border-radius:6px;padding:3px 8px;letter-spacing:.04em}
+.screen-head h2{margin:0;font-size:23px;letter-spacing:-.015em;font-weight:700}
+.screen-head .route{font-family:var(--mono);font-size:12.5px;color:var(--ink-3);background:var(--sunken);
+                    padding:2px 9px;border-radius:6px}
+.screen-head .sub{flex-basis:100%;margin:2px 0 0;font-size:14px;color:var(--ink-2)}
+
+.split{display:grid;grid-template-columns:372px minmax(0,1fr);gap:44px;align-items:start}
+@media (max-width:980px){.split{grid-template-columns:1fr;gap:28px}.ui-col{position:static !important}}
+.ui-col{position:sticky;top:22px}
+.col-tag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 10px}
+
+/* ---------- 목업 프레임 ---------- */
+/* overflow:hidden 을 쓰면 프레임 밖으로 나가는 핀이 잘린다 —
+   대신 첫/마지막 자식에 라운드를 직접 물린다. */
+.phone{--r:20px;width:100%;max-width:372px;background:var(--surface);border:1px solid var(--rule);
+       border-radius:var(--r);box-shadow:var(--lift)}
+.desktop{--r:12px}
+.phone > :first-child, .phone > :first-child > :first-child{
+  border-top-left-radius:calc(var(--r) - 1px);border-top-right-radius:calc(var(--r) - 1px)}
+.phone > :last-child, .phone > :last-child > :last-child{
+  border-bottom-left-radius:calc(var(--r) - 1px);border-bottom-right-radius:calc(var(--r) - 1px)}
+.mk{font-size:13px;line-height:1.5}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:13px 14px;border-bottom:1px solid var(--rule-soft)}
+.brandmark{font-size:12px;letter-spacing:.16em;font-weight:700}
+.icons{display:flex;align-items:center;gap:14px;color:var(--ink-2);font-size:15px}
+.cartbtn{position:relative;display:inline-block}
+.badge{position:absolute;top:-6px;right:-9px;min-width:16px;height:16px;border-radius:999px;background:var(--accent);
+       color:#fff;font-size:10px;font-weight:600;display:grid;place-items:center;padding:0 4px;font-family:var(--mono)}
+.langs{display:flex;gap:0;border-bottom:1px solid var(--rule-soft)}
+.langs span{flex:1;text-align:center;padding:8px 0;font-size:11.5px;color:var(--ink-3);font-family:var(--mono)}
+.langs span.on{color:var(--ink);border-bottom:2px solid var(--ink);font-weight:600}
+
+.hero{aspect-ratio:1/1;background:
+      repeating-linear-gradient(45deg,var(--sunken) 0 10px,transparent 10px 20px),var(--field);
+      display:grid;place-items:center;color:var(--ink-3);font-size:12px;font-family:var(--mono)}
+.pad{padding:14px}
+.brandline{display:flex;align-items:center;gap:7px;color:var(--ink-2);font-size:12px}
+.avatar{width:18px;height:18px;border-radius:999px;background:var(--slate-bg);border:1px solid var(--rule)}
+.pname{font-size:15px;font-weight:600;margin:6px 0 8px;letter-spacing:-.01em}
+.price{display:flex;align-items:baseline;gap:8px}
+.price .now{font-size:18px;font-weight:700}
+.price .was{font-size:12.5px;color:var(--ink-3);text-decoration:line-through}
+.price .off{font-size:12.5px;color:var(--accent);font-weight:600}
+.stars{font-size:11.5px;color:var(--ink-3);margin-top:4px}
+
+.optrow{margin-top:12px}
+.optrow .lbl{font-size:11px;color:var(--ink-3);margin-bottom:6px;letter-spacing:.04em}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:5px 11px;border:1px solid var(--rule);border-radius:7px;color:var(--ink-2);background:var(--surface)}
+.chip.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+.chip.off{color:var(--ink-3);opacity:.5;text-decoration:line-through;background:var(--sunken)}
+
+.notice{margin-top:12px;background:var(--sunken);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--ink-2)}
+.notice b{color:var(--ink);font-weight:600}
+.bottombar{display:flex;gap:8px;padding:11px 14px;border-top:1px solid var(--rule-soft);background:var(--surface)}
+.btn{flex:1;text-align:center;padding:11px 0;border-radius:9px;font-size:13.5px;font-weight:600}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.ghost{border:1px solid var(--rule);color:var(--ink-2);flex:0 0 46px}
+.btn.mute{background:var(--sunken);color:var(--ink-3)}
+
+.sec-head{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--rule-soft);
+          font-size:12px;color:var(--ink-2)}
+.sec-head b{font-size:13px;color:var(--ink);font-weight:600}
+.grouphead{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--rule-soft);background:var(--sunken)}
+.grouphead b{font-size:12.5px}
+.line{display:flex;gap:10px;padding:13px 14px;border-bottom:1px solid var(--rule-soft);position:relative}
+.thumb{width:56px;height:70px;border-radius:6px;flex:none;background:
+       repeating-linear-gradient(45deg,var(--sunken) 0 8px,transparent 8px 16px),var(--field);border:1px solid var(--rule-soft)}
+.line .body{flex:1;min-width:0}
+.line .nm{font-size:12.5px;font-weight:600;line-height:1.35}
+.line .opt{font-size:11.5px;color:var(--ink-3);margin-top:2px;font-family:var(--mono)}
+.line .pr{font-size:13px;font-weight:600;margin-top:6px}
+.line .pr s{font-weight:400;color:var(--ink-3);font-size:11.5px;margin-left:5px}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:7px;margin-top:8px;overflow:hidden}
+.stepper i{font-style:normal;width:26px;height:26px;display:grid;place-items:center;font-size:13px;color:var(--ink-2)}
+.stepper b{width:30px;text-align:center;font-size:12.5px;font-family:var(--mono);border-left:1px solid var(--rule);
+           border-right:1px solid var(--rule);height:26px;line-height:26px;font-weight:500}
+.ckbox{width:16px;height:16px;border:1.5px solid var(--rule);border-radius:4px;flex:none;margin-top:2px}
+.ckbox.on{background:var(--accent);border-color:var(--accent);position:relative}
+.ckbox.on::after{content:"✓";position:absolute;inset:0;color:#fff;font-size:11px;display:grid;place-items:center}
+.soldout{position:absolute;inset:0;background:color-mix(in srgb,var(--surface) 88%,transparent);display:grid;place-items:center;
+         font-size:11.5px;color:var(--red);font-weight:600;letter-spacing:-.01em}
+
+.freebar{padding:12px 14px;border-bottom:1px solid var(--rule-soft)}
+.freebar .t{font-size:12px;color:var(--ink-2);margin-bottom:7px}
+.freebar .t b{color:var(--accent);font-weight:600}
+.track{height:5px;border-radius:999px;background:var(--sunken);overflow:hidden}
+.track i{display:block;height:100%;width:78%;background:var(--accent);border-radius:999px}
+.sum{padding:12px 14px;border-bottom:1px solid var(--rule-soft)}
+.sum .r{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-2);padding:3px 0}
+.sum .r.total{border-top:1px solid var(--rule-soft);margin-top:7px;padding-top:9px;color:var(--ink);font-weight:700;font-size:14.5px}
+.sum .r .muted{font-size:11px;color:var(--ink-3);font-weight:400}
+
+.fieldrow{padding:11px 14px;border-bottom:1px solid var(--rule-soft)}
+.fieldrow .lbl{font-size:11px;color:var(--ink-3);letter-spacing:.04em;margin-bottom:5px}
+.input{background:var(--field);border:1px solid var(--rule);border-radius:7px;padding:8px 10px;font-size:12.5px;color:var(--ink)}
+.input.ph{color:var(--ink-3)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.toggle{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--rule-soft);font-size:12.5px}
+.sw{width:34px;height:19px;border-radius:999px;background:var(--accent);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;right:2px;width:15px;height:15px;border-radius:999px;background:#fff}
+.sw.off{background:var(--rule)}
+.sw.off::after{right:auto;left:2px}
+.radio{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--rule-soft);font-size:12.5px}
+.dot{width:15px;height:15px;border-radius:999px;border:1.5px solid var(--rule);flex:none}
+.dot.on{border-color:var(--accent);border-width:5px}
+
+.done{padding:26px 14px 18px;text-align:center;border-bottom:1px solid var(--rule-soft)}
+.done .mark{width:42px;height:42px;border-radius:999px;background:var(--green-bg);color:var(--green);display:grid;
+            place-items:center;margin:0 auto 11px;font-size:19px}
+.done h3{margin:0 0 5px;font-size:15px;font-weight:700}
+.done .ordno{font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.pill{display:inline-block;font-size:11px;font-family:var(--mono);padding:2px 8px;border-radius:999px;
+      background:var(--accent-bg);color:var(--accent-ink);margin-top:7px;font-weight:600}
+.addr{padding:12px 14px;border-bottom:1px solid var(--rule-soft);font-size:12.5px;color:var(--ink-2);line-height:1.65}
+.addr b{color:var(--ink);font-weight:600}
+
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;font-size:11px;color:var(--ink-3);font-weight:600;letter-spacing:.04em;
+        padding:8px 14px;border-bottom:1px solid var(--rule-soft);background:var(--sunken)}
+.tbl td{padding:9px 14px;border-bottom:1px solid var(--rule-soft);color:var(--ink-2)}
+.tbl td b{color:var(--ink);font-weight:600}
+.tbl .del{color:var(--red);font-size:11.5px}
+
+/* ---------- 핀 ---------- */
+.hl{position:relative}
+.pin{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:999px;background:var(--accent);
+     color:#fff;font-size:11px;font-weight:700;font-family:var(--mono);flex:none;line-height:1}
+.hl > .pin{position:absolute;top:-8px;right:-8px;z-index:3;box-shadow:0 0 0 3px var(--surface)}
+.hl.pinleft > .pin{right:auto;left:-24px;top:-2px}
+.hl.lit{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px;background:var(--accent-bg)}
+
+/* ---------- API 컬럼 ---------- */
+.api-list{display:flex;flex-direction:column;gap:10px}
+.api-row{background:var(--surface);border:1px solid var(--rule);border-radius:11px;padding:13px 15px;box-shadow:var(--shadow);
+         transition:.14s;cursor:default}
+.api-row.lit{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg),var(--shadow)}
+.api-top{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.api-top .what{font-size:13.5px;font-weight:600}
+.m{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.05em;padding:2px 7px;border-radius:5px}
+.m.get{background:var(--slate-bg);color:var(--slate)}
+.m.post{background:var(--accent-bg);color:var(--accent-ink)}
+.m.patch{background:var(--green-bg);color:var(--green)}
+.m.del{background:var(--red-bg);color:var(--red)}
+.m.none{background:var(--sunken);color:var(--ink-3)}
+/* 변경 표기 배지 — 이미 붙인 화면이 있을 때만 쓴다 */
+.nt{font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+    padding:2px 7px;border-radius:5px;line-height:1.6;white-space:nowrap}
+.nt.new{background:var(--green-bg);color:var(--green)}
+.nt.upd{background:var(--accent-bg);color:var(--accent-ink)}
+.api-ep{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.api-ep code{font-size:12.5px;color:var(--ink);background:var(--sunken);padding:3px 8px;border-radius:6px}
+.api-desc{margin:8px 0 0;font-size:13px;color:var(--ink-2)}
+.api-desc b{color:var(--ink);font-weight:600}
+.io{margin:9px 0 0;font-family:var(--mono);font-size:11.5px;line-height:1.65;color:var(--ink-2);
+    background:var(--sunken);border-radius:7px;padding:9px 11px;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+.io .k{color:var(--accent-ink)}
+.io .c{color:var(--ink-3)}      /* 주석 */
+.io .n{color:var(--green);font-weight:600}  /* 새로 생긴 필드 표시 */
+/* 요청·응답을 좌우로 나눈다. 폭이 좁아지면(<=1180px) 세로로 쌓인다 */
+.io-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:9px;align-items:start}
+@media (max-width:1180px){.io-pair{grid-template-columns:1fr}}
+.io-block{min-width:0;margin-top:9px}
+.io-pair .io-block{margin-top:0}
+.io-block .io{margin:0}
+.io-l{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:10px;letter-spacing:.1em;
+      text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.io-l .ar{font-family:var(--mono);font-size:12.5px;letter-spacing:0;line-height:1}
+.io-l.req .ar{color:var(--accent)}
+.io-l.res .ar{color:var(--green)}
+/* Swagger 딥링크 */
+.swg{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.swg-l{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.swg .op{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);font-weight:600}
+.swg a{font-family:var(--mono);font-size:10.5px;text-decoration:none;color:var(--slate);
+       background:var(--slate-bg);border:1px solid transparent;border-radius:5px;padding:2px 7px;transition:.14s}
+.swg a:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-bg)}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.tag{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);border:1px solid var(--rule);border-radius:5px;padding:2px 6px}
+.tag.err{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
+.note{margin-top:14px;background:var(--accent-bg);border-left:3px solid var(--accent);border-radius:0 9px 9px 0;
+      padding:11px 14px;font-size:13px;color:var(--ink-2)}
+.note b{color:var(--accent-ink)}
+
+/* ---------- 순서도 ---------- */
+.flow{padding:48px 0 72px}
+.flow h2{font-size:23px;margin:0 0 6px;font-weight:700;letter-spacing:-.015em}
+.flow .lede{margin:0 0 22px;color:var(--ink-2);font-size:14px}
+.steps{display:grid;gap:0}
+.step{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding-bottom:20px;position:relative}
+.step::before{content:"";position:absolute;left:16px;top:30px;bottom:-2px;width:1px;background:var(--rule)}
+.step:last-child::before{display:none}
+.step .n{width:34px;height:34px;border-radius:999px;border:1px solid var(--rule);background:var(--surface);
+         display:grid;place-items:center;font-family:var(--mono);font-size:12px;color:var(--ink-2);z-index:1}
+.step h4{margin:6px 0 4px;font-size:14.5px;font-weight:600}
+.step p{margin:0;font-size:13.5px;color:var(--ink-2)}
+.step .ep{font-family:var(--mono);font-size:12px;color:var(--accent-ink);background:var(--accent-bg);
+          padding:2px 7px;border-radius:5px;display:inline-block;margin-top:6px}
+footer{padding:26px 0 60px;color:var(--ink-3);font-size:12.5px;border-top:1px solid var(--rule)}
+.ai{padding:48px 0 24px;border-bottom:1px solid var(--rule)}
+.ai h2{font-size:23px;margin:0 0 6px;letter-spacing:-.015em}
+.ai .lede{margin:0 0 18px;color:var(--ink-2);font-size:14px}
+.ai pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.7;background:var(--surface);border:1px solid var(--rule);
+  border-radius:11px;padding:18px 20px;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+.copy{font:600 13px var(--sans);background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;margin-bottom:12px}
+.copy:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.disp{font-size:11.5px;color:var(--slate);margin-top:3px;font-weight:500}
+.miss{color:var(--red)!important;font-weight:600}
+.file{font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-top:6px;word-break:break-all}
+.file b{color:var(--ink-2);font-weight:500}
+.tbl.tight td,.tbl.tight th{padding:8px 9px;font-size:11.5px}
+.nowrap{white-space:nowrap}
+:root{--mono:"IBM Plex Mono","IBM Plex Sans KR","Malgun Gothic",monospace}
+@media(max-width:480px){.io{font-size:10.5px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="cover"><p class="eyebrow">Seoul Moment · 주문배송 개편</p><h1>주문배송 개편: 화면별 API 지도</h1>
+<p class="lede">왼쪽은 실제로 붙을 화면, 오른쪽은 그 화면의 각 요소가 부르는 API다. 번호가 좌우를 잇는다. 어느 쪽이든 올려두면 짝이 같이 켜진다.</p>
+<div class="meta"><span>관리자 5화면 · 고객 5화면</span><span>AI 작업 지시문 포함</span><span>2026-12-16</span></div>
+<div class="rules">
+<div class="rule-card"><h4>AI 로 작업한다면</h4><p><a href="#ai" style="color:var(--accent-ink);font-weight:600">작업 지시문</a>을 복사해 그대로 붙여 넣는다. 타입, 고칠 파일, 하지 말 것, 완료 조건이 들어 있다.</p></div>
+<div class="rule-card"><h4>환경</h4><p>DEV <code>api-dev.seoulmoment.com.tw/docs</code><br>PROD <code>api.seoulmoment.com.tw/docs</code><br>이 문서의 변경은 <b>아직 PROD 에 없다.</b></p></div>
+<div class="rule-card"><h4>응답 · 언어</h4><p>응답은 <code>{ data }</code>, 목록은 <code>data.total · data.list</code>. 문구 필드는 <code>Accept-language</code>(<code>ko</code> · <code>en</code> · <code>zh-TW</code>)로 번역돼 온다.</p></div>
+<div class="rule-card"><h4>필드 표기</h4><p><code>key</code> 필수 · <code>key?</code> 선택(응답에선 <code>null</code> 가능) · <code>key*</code> 조건부, <code>①②</code> 중 하나만. 정의하지 않은 키를 요청에 넣으면 400 이다.</p></div>
+<div class="rule-card"><h4>변경 표기</h4><p><span class="nt new">new</span> 새로 생긴 것 · <span class="nt upd">updated</span> 기존 API 에 더해진 것. 기준은 2026-12-03 운영 배포. 빠진 필드는 없어서 <b>기존 호출은 그대로 동작한다.</b></p></div>
+<div class="rule-card"><h4>새 요금 스위치</h4><p>새 배송비는 관리자가 켜기 전까지 <b>꺼져 있다.</b> 꺼짐과 켜짐 <b>두 상태에서 모두</b> 화면이 맞아야 한다. 이 문서의 금액 예시는 켜진 상태다.</p></div>
+</div><nav class="toc"><a href="#s1"><b>01</b>관리자 상품 목록</a><a href="#s2"><b>02</b>관리자 상품 등록·수정</a><a href="#s3"><b>03</b>관리자 주문 상세</a><a href="#s4"><b>04</b>관리자 회원 주문</a><a href="#s5"><b>05</b>관리자 배송비 정책</a><a href="#s6"><b>06</b>상품 상세</a><a href="#s7"><b>07</b>장바구니</a><a href="#s8"><b>08</b>주문서</a><a href="#s9"><b>09</b>주문 목록</a><a href="#s10"><b>10</b>주문 상세</a><a href="#flow"><b>·</b>호출 순서</a><a href="#ai"><b>·</b>AI 작업 지시문</a></nav></header>
+<section class="screen" id="s1"><div class="screen-head"><span class="no">01</span><h2>관리자 · 상품 목록</h2><span class="route">/products</span><p class="sub">운영팀이 상품마다 출고 정보를 채우는 출발점. 어느 상품이 비어 있는지 목록에서 바로 보여야 한다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">상품</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="1-1"><span class="pin">1</span><table class="tbl tight"><tr><th>상품</th><th>출고처</th><th>출고일</th><th>무게</th></tr>
+<tr><td><b>코튼 트윌 오버셔츠</b></td><td>한국</td><td class="nowrap">7~14일</td><td>850g</td></tr>
+<tr><td><b>캔버스 토트백</b></td><td>대만 창고</td><td class="nowrap">3일</td><td>420g</td></tr>
+<tr><td><b>무브 쇼츠 3 레드</b></td><td class="miss">미입력</td><td class="miss">미입력</td><td class="miss">미입력</td></tr></table></div><div class="hl" data-k="1-2"><span class="pin">2</span><div class="sec-head" style="border-top:1px solid var(--rule)"><b>무브 쇼츠 3 레드 · 출고 정보</b><span style="color:var(--ink-3)">✕</span></div><div class="fieldrow"><div class="lbl">출고처 · 무게(g)</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">한국 ▾</div><div class="input">310</div></div></div><div class="fieldrow"><div class="lbl">예상 출고일 (달력일)</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">최소 7</div><div class="input">최대 14</div></div></div><div class="fieldrow"><div class="lbl">포장 크기 (cm)</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px"><div class="input">28</div><div class="input">22</div><div class="input">4</div></div></div><div class="bottombar"><span class="btn primary">저장</span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="1-1"><div class="api-top"><span class="pin">1</span><span class="what">상품 목록 · 미입력 표시</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/product/item</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_getAdminProductItem" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_getAdminProductItem" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">목록 응답에 <b>상품명과 출고 정보 7개</b>가 더해졌다. 값이 <code>null</code> 이면 아직 입력 전이니 “미입력”으로 표시한다. 서버에 미입력 필터는 없다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 72,
+    list: [{
+      id:               132,
+      productId:        88,
+      <span class="k">productName?</span>:     "무브 쇼츠 3 레드",  <span class="n">// NEW</span>
+      price:            1980,
+      <span class="k">shipFrom?</span>:        null,  <span class="n">// NEW</span>
+      <span class="k">dispatchMinDays?</span>: null,  <span class="n">// NEW</span>
+      <span class="k">dispatchMaxDays?</span>: null,  <span class="n">// NEW</span>
+      <span class="k">weightG?</span>:         null,  <span class="n">// NEW</span>
+      packageLengthCm?: null,  <span class="n">// NEW</span>
+      packageWidthCm?:  null,  <span class="n">// NEW</span>
+      packageHeightCm?: null   <span class="n">// NEW</span>
+    }]
+  }
+}</div></div><div class="tags"><span class="tag">page 기본 1</span><span class="tag">count 기본 10</span><span class="tag">search 상품명</span></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/products.ts → AdminProductItem</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/components/ProductTable.tsx</b></div></div>
+<div class="api-row" data-k="1-2"><div class="api-top"><span class="pin">2</span><span class="what">출고 정보만 빠르게 입력</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m patch">PATCH</span><code>/admin/product/item/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_patchAdminProductItem" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_patchAdminProductItem" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">행에서 바로 여는 작은 입력 창. <b>출고 정보만 보내고 <code>variantList</code> 는 넣지 않는다.</b> 넣으면 서버가 기존 SKU 를 지우고 새로 만들어, 고객 장바구니에 담긴 그 상품이 끊긴다. 보낸 필드만 바뀌고 나머지는 그대로다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  <span class="k">shipFrom?</span>:        "KOREA",
+  <span class="k">dispatchMinDays?</span>: 7,
+  <span class="k">dispatchMaxDays?</span>: 14,
+  <span class="k">weightG?</span>:         310,
+  packageLengthCm?: 28,
+  packageWidthCm?:  22,
+  packageHeightCm?: 4
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 202</div><div class="io"><span class="c">// 본문 없음</span>
+<span class="c">// 저장 후 목록을 다시 조회</span></div></div></div><div class="tags"><span class="tag err">400 최소·최대일 한쪽만</span><span class="tag err">400 최소일 &gt; 최대일</span><span class="tag err">400 크기 일부만</span></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/components/ 에 새 컴포넌트</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/hooks/useUpdateAdminProductItemMutation.ts (재사용)</b></div></div>
+</div><div class="note"><b>왜 작은 창을 따로 두나</b>. DEV 기준 상품이 72개다. 하나씩 수정 화면을 열어 저장하면 느리고, 지금 수정 화면은 저장할 때마다 SKU 를 새로 만든다.</div></div></div></section>
+<section class="screen" id="s2"><div class="screen-head"><span class="no">02</span><h2>관리자 · 상품 등록 / 수정</h2><span class="route">/products/add · /products/edit/:id</span><p class="sub">기존 “배송 정보” 카드에 입력 칸을 더한다. 등록과 수정이 같은 컴포넌트를 쓴다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">상품 수정</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="sec-head"><b>배송 정보</b></div><div class="fieldrow"><div class="lbl">배송비 · 배송 소요 예상일 (기존 칸)</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">0</div><div class="input">14</div></div></div><div class="hl" data-k="2-1"><span class="pin">1</span><div class="fieldrow"><div class="lbl">출고처 (제조국과 별개)</div><div><div class="input">한국 (해외배송) ▾</div></div></div><div class="fieldrow"><div class="lbl">예상 출고일 · 달력일</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">최소 7</div><div class="input">최대 14</div></div></div></div><div class="hl" data-k="2-2"><span class="pin">2</span><div class="fieldrow"><div class="lbl">포장 포함 무게 (g)</div><div><div class="input">850</div></div></div><div class="fieldrow"><div class="lbl">포장 크기 (cm)</div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px"><div class="input">30</div><div class="input">25</div><div class="input">10</div></div></div></div><div class="hl" data-k="2-3"><span class="pin">3</span><div class="sec-head"><b>옵션(재고)</b><span style="color:var(--ink-3)">수정 안 함</span></div><div class="fieldrow"><div class="lbl">SKU · 재고</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">ONDO-IVORY-M</div><div class="input">5</div></div></div></div><div class="hl" data-k="2-4"><span class="pin">4</span><div class="bottombar"><span class="btn primary">저장</span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="2-1"><div class="api-top"><span class="pin">1</span><span class="what">출고처 · 예상 출고일</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/product/item/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_getAdminProductItemInfo" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_getAdminProductItemInfo" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">수정 화면 초기값. 출고처는 세 가지뿐이고 고객에게는 <b>KOREA 만 “해외배송”</b>, 나머지 둘은 “대만배송”으로 보인다. 출고일은 영업일이 아니라 <b>달력일</b>이다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    id:               133,
+    <span class="c">// 기존 필드는 그대로</span>
+    <span class="k">shipFrom?</span>:        "KOREA",  <span class="n">// NEW</span>
+    <span class="k">dispatchMinDays?</span>: 7,        <span class="n">// NEW</span>
+    <span class="k">dispatchMaxDays?</span>: 14,       <span class="n">// NEW</span>
+    <span class="k">weightG?</span>:         850,      <span class="n">// NEW</span>
+    packageLengthCm?: 30,       <span class="n">// NEW</span>
+    packageWidthCm?:  25,       <span class="n">// NEW</span>
+    packageHeightCm?: 10        <span class="n">// NEW</span>
+  }
+}
+
+<span class="c">// shipFrom 값</span>
+<span class="c">// KOREA             한국</span>
+<span class="c">// TAIWAN_WAREHOUSE  대만 자체 창고</span>
+<span class="c">// TAIWAN_PARTNER    대만 파트너</span></div></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/components/ShippingInfoSection.tsx</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/types.ts · utils.ts</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/EditPage/components/ProductEditForm.tsx → buildInitialValues</b></div></div>
+<div class="api-row" data-k="2-2"><div class="api-top"><span class="pin">2</span><span class="what">무게 · 포장 크기</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">입력 규칙</span><code>정수만</code></div><p class="api-desc">새 배송비 계산의 기준이다. <b>비어 있으면 새 요금에서 그 상품은 주문할 수 없다.</b> <b>무게는 g 단위 정수</b>(0.85kg → 850), 크기는 cm 정수(30.2 → 31 로 올림). <b>빈 칸은 <code>null</code></b> 로 보낸다. <code>Number("")</code> 는 0 이 되는데, 최소일은 0 도 유효해서 <b>오류 없이 “0일”로 저장된다.</b> 나머지 칸은 0 이면 400 이다.</p><div class="tags"><span class="tag">weightG 1~1,000,000</span><span class="tag">크기 1~1,000</span><span class="tag">출고 최소일 0~365</span><span class="tag">출고 최대일 1~365</span><span class="tag">세 변은 모두 넣거나 모두 비움</span><span class="tag err">400 소수 · 빈 문자열</span><span class="tag err">400 0 (최소일만 허용)</span></div></div>
+<div class="api-row" data-k="2-3"><div class="api-top"><span class="pin">3</span><span class="what">옵션(재고) 목록</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">조건부 전송</span><code>variantList</code></div><p class="api-desc">지금 수정 화면은 항상 <code>variantList</code> 를 보낸다. 이제 <b>옵션을 실제로 고쳤을 때만</b> 넣는다. 생략하면 기존 SKU 가 그대로 남는다(예전에는 생략하면 오류였다). 보내면 지금처럼 전체 교체다. 비교 기준은 <b><code>buildInitialValues(detail).variants</code></b> 다. <code>formik.dirty</code> 와 <code>formik.initialValues</code> 는 빈 폼이 기준이라 항상 “바뀜”으로 나온다.</p><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/EditPage/components/ProductEditForm.tsx → onSubmit payload</b></div></div>
+<div class="api-row" data-k="2-4"><div class="api-top"><span class="pin">4</span><span class="what">저장</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m post">POST</span><span class="m patch">PATCH</span><code>/admin/product/item · /{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><span class="op">POST</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_postAdminProductItem" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_postAdminProductItem" target="_blank" rel="noopener">PROD</a></div><div class="swg"><span class="swg-l">Swagger</span><span class="op">PATCH</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_patchAdminProductItem" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_patchAdminProductItem" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">등록은 <b>201</b>, 수정은 <b>202</b>, 둘 다 본문이 없다. 출고 정보 7개는 선택값이라 비워도 저장된다. 조합이 틀리면 <code>message</code> 가 한국어 문구이고, <b>범위·형식이 틀리면 <code>message</code> 가 객체 배열</b>이다. 문자열일 때만 화면에 보여준다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  <span class="c">// 기존 필드는 그대로</span>
+  <span class="k">shipFrom?</span>:        "KOREA",
+  <span class="k">dispatchMinDays?</span>: 7,
+  <span class="k">dispatchMaxDays?</span>: 14,
+  <span class="k">weightG?</span>:         850,
+  packageLengthCm?: 30,
+  packageWidthCm?:  25,
+  packageHeightCm?: 10,
+
+  <span class="c">// PATCH: 옵션을 고쳤을 때만</span>
+  variantList?:     [ … ]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 400</div><div class="io">{
+  message: "포장 크기는 세 변을…",
+  code:    "BAD_REQUEST",
+  traceId: "…"
+}</div></div></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/products.ts → Create / UpdateAdminProductItemRequest</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/AddPage/components/ProductAddForm.tsx</b></div></div>
+</div><div class="note"><b>배포 순서</b>: 서버는 모르는 키를 받으면 400 으로 거절한다. 운영 API 가 배포되기 전에 관리자 화면을 먼저 운영에 올리면 상품 저장이 실패한다. 고객 화면도 새 필드가 없어 깨진다. <b>API 먼저, 화면 나중.</b></div></div></div></section>
+<section class="screen" id="s3"><div class="screen-head"><span class="no">03</span><h2>관리자 · 주문 상세</h2><span class="route">/orders (서랍)</span><p class="sub">결제를 다시 시도해 성공하면 주문은 1건, 시도는 2건이다. 그 이력을 전부 보여준다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">주문</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="3-1"><span class="pin">1</span><div class="fieldrow"><div class="input">SM2612149011728364</div></div></div><div class="sec-head"><b>SM26121448203957</b><span style="color:var(--green)">결제 완료</span></div><div class="hl" data-k="3-2"><span class="pin">2</span><div class="sum"><div class="r"><span>결제 수단</span><span>ECPay (신용카드)</span></div></div></div><div class="hl" data-k="3-3"><span class="pin">3</span><div class="sec-head"><b>결제 시도</b><span style="color:var(--ink-3)">2건</span></div><table class="tbl tight"><tr><th>시각</th><th>수단</th><th>상태</th><th>거래번호</th></tr>
+<tr><td class="nowrap">14:02</td><td>ECPay</td><td>다시 결제함</td><td>SM26121448<br>20395716</td></tr>
+<tr><td class="nowrap">14:06</td><td>ECPay</td><td><b>결제 완료</b></td><td>SM26121490<br>11728364</td></tr></table></div><div class="hl" data-k="3-4"><span class="pin">4</span><div class="sum"><div class="r"><span>상품 합계</span><span>NT$3,460</span></div><div class="r"><span>한국배송비</span><span>NT$990</span></div><div class="r"><span>대만 국내 배송비 (2박스)</span><span>NT$140</span></div><div class="r total"><span>최종 결제액</span><span>NT$4,590</span></div></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="3-1"><div class="api-top"><span class="pin">1</span><span class="what">검색창</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/order?search=</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrderList" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrderList" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">이제 <b>PG 거래번호로도 주문이 찾아진다.</b> 우리가 PG 에 보낸 번호(<code>merchantTradeNo</code>)만 된다. ECPay · LINE Pay 가 자체로 매긴 번호로는 찾을 수 없다. 이 목록에는 결제 완료와 입금 대기 주문만 나온다. 입력창 안내 문구에 “거래번호”만 더하면 된다.</p><div class="tags"><span class="tag">주문번호</span><span class="tag">받는 분</span><span class="tag">상품명</span><span class="tag">거래번호 (추가됨)</span></div><div class="file">고칠 파일 <b>apps/admin/src/pages/OrderPage/components/OrderFilters.tsx → placeholder</b></div></div>
+<div class="api-row" data-k="3-2"><div class="api-top"><span class="pin">2</span><span class="what">결제 수단</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>order.paymentMethodLabel</code></div><p class="api-desc">서버가 만든 문구를 그대로 쓴다. <b>앞에 “ECPay”를 따로 붙이거나 <code>pgPaymentType</code> 을 괄호로 덧붙이지 않는다</b>. 두 번 찍힌다.</p><div class="file">고칠 파일 <b>apps/admin/src/pages/OrderPage/components/OrderDrawer.tsx</b></div></div>
+<div class="api-row" data-k="3-3"><div class="api-top"><span class="pin">3</span><span class="what">결제 시도 이력</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/order/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrder" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrder" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>payments[]</code> 는 <b>오래된 순</b>이다. <code>failureCode</code> 가 <code>SUPERSEDED</code> 면 실패가 아니라 고객이 결제를 다시 눌러 밀려난 시도다. 기존 <code>order.payment</code>(최신 1건)는 그대로 있다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    order: {
+      orderNumber:        "SM26121448203957",
+      <span class="k">paymentMethodLabel</span>: "ECPay (신용카드)"  <span class="n">// NEW</span>
+    },
+    <span class="k">payments</span>: [{  <span class="n">// NEW</span>
+      paymentId:        12,
+      method:           "ECPAY",
+      <span class="k">status</span>:           "CANCELED",
+      amount:           4590,
+      <span class="k">merchantTradeNo?</span>: "SM2612144820395716",
+      requestedAt?:     "2026-12-14T06:02:11.000Z",
+      paidAt?:          null,
+      <span class="k">failureCode?</span>:     "SUPERSEDED",
+      failureMessage?:  null
+    }, {
+      paymentId:        13,
+      <span class="k">status</span>:           "PAID",
+      merchantTradeNo?: "SM2612149011728364"
+      <span class="c">// 나머지 필드는 위와 같다</span>
+    }]
+  }
+}</div></div><div class="tags"><span class="tag">Bearer 필수</span><span class="tag">Accept-language</span><span class="tag">READY · REQUESTED · WAITING_DEPOSIT</span><span class="tag">PAID · FAILED · CANCELED · EXPIRED</span></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/order.ts → 주문 상세 타입에 payments</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/OrderPage/components/OrderDrawer.tsx</b></div></div>
+<div class="api-row" data-k="3-4"><div class="api-top"><span class="pin">4</span><span class="what">가격 내역</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>order.koreaShippingFee · domesticShippingFee · shippingBoxCount</code></div><p class="api-desc">배송비 한 줄을 두 줄로 나눈다. 값과 예전 주문 처리 규칙은 10 번 화면과 같다. <code>order.shippingFee</code> 는 지금처럼 두 배송비의 합이다.</p><div class="file">고칠 파일 <b>apps/admin/src/shared/services/order.ts</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/OrderPage/components/OrderDrawer.tsx → 가격 내역</b></div></div>
+</div><div class="note"><b>번호가 두 종류다</b>. 주문번호는 <code>SM</code>+숫자 14자리, 거래번호는 접두사+숫자 16자리다(DEV 거래번호는 <code>SD</code> 로 시작). 예전 주문은 <code>SM-20260903-000481</code> 형식이 남아 있으니 <b>번호를 정규식으로 검사하거나 잘라 쓰지 않는다.</b></div></div></div></section>
+<section class="screen" id="s4"><div class="screen-head"><span class="no">04</span><h2>관리자 · 회원 상세 · 주문 탭</h2><span class="route">/members/:memberId</span><p class="sub">회원이 무엇을 사고 취소했는지 보는 표. 줄을 펼치면 결제 시도가 나온다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">李佳蓉</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="4-1"><span class="pin">1</span><table class="tbl tight"><tr><th>주문번호</th><th>상태</th><th>금액</th></tr>
+<tr><td><b>SM26121448203957</b><div class="disp">결제 시도 2건 ▾</div></td><td>결제 완료</td><td class="nowrap">NT$4,590</td></tr></table><table class="tbl tight"><tr><th>시각</th><th>수단</th><th>상태</th><th>거래번호</th></tr>
+<tr><td class="nowrap">14:02</td><td>ECPay</td><td>다시 결제함</td><td>SM26121448<br>20395716</td></tr>
+<tr><td class="nowrap">14:06</td><td>ECPay</td><td><b>결제 완료</b></td><td>SM26121490<br>11728364</td></tr></table></div><div class="hl" data-k="4-2"><span class="pin">2</span><table class="tbl tight"><tr><td><b>SM26121077120458</b></td><td>결제 완료 <span class="miss">취소 요청</span></td><td class="nowrap">NT$1,280</td></tr></table></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="4-1"><div class="api-top"><span class="pin">1</span><span class="what">결제 시도 펼치기</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/member/{userId}/order</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminMember/AdminMemberController_getMemberOrderList" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminMember/AdminMemberController_getMemberOrderList" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">03 번 화면과 <b>같은 모양의 <code>payments[]</code></b> 가 주문마다 들어 있다. 펼칠 때 추가 호출은 없다. 표 컴포넌트를 하나로 만들어 함께 쓴다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 2,
+    list: [{
+      id:                       481,
+      orderNumber?:             "SM26121448203957",
+      status:                   "PAID",
+      totalAmount:              4590,
+      <span class="k">cancellationRequestedAt?</span>: null,   <span class="n">// NEW</span>
+      <span class="k">payments</span>:                 [ … ]   <span class="n">// NEW</span>
+    }]
+  }
+}</div></div><div class="tags"><span class="tag">Bearer 필수</span></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/member.ts</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/MemberPage/DetailPage/components/MemberOrderPanel.tsx</b></div></div>
+<div class="api-row" data-k="4-2"><div class="api-top"><span class="pin">2</span><span class="what">취소 요청 표시</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>cancellationRequestedAt</code></div><p class="api-desc">취소 요청은 주문 <code>status</code> 와 따로 간다. 이 값이 있고 <b><code>status</code> 가 <code>CANCELED</code> 가 아닐 때만</b> “취소 요청” 배지를 붙인다. 취소가 끝난 주문에도 값이 남아 있기 때문이다.</p></div>
+</div></div></div></section>
+<section class="screen" id="s5"><div class="screen-head"><span class="no">05</span><h2>관리자 · 배송비 정책</h2><span class="route">/settings/shipping</span><p class="sub">새 요금을 켜고 끄는 곳이다. <b>스위치를 켜는 순간 고객 금액이 바뀐다.</b> 우체국 요금표도 여기서 고친다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">배송비 정책</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="5-1"><span class="pin">1</span><div class="sum"><div class="r"><span><b>박스 단위 새 요금</b></span><span><b>꺼짐 ○</b></span></div><div class="r"><span style="color:var(--ink-3)">한국배송비 · 편의점 · 우체국 요금으로 계산</span></div></div></div><div class="hl" data-k="5-2"><span class="pin">2</span><div class="sec-head"><b>우체국 요금 (박스당 NT$)</b></div><table class="tbl tight"><tr><th>무게</th><th>동일 권역</th><th>본섬 타지역</th><th>외섬</th></tr>
+<tr><td>5kg 이하</td><td>70</td><td>80</td><td>100</td></tr><tr><td>10kg 이하</td><td>90</td><td>100</td><td>125</td></tr>
+<tr><td>15kg 이하</td><td>110</td><td>120</td><td>150</td></tr><tr><td>20kg 이하</td><td>135</td><td>145</td><td>180</td></tr></table></div><div class="hl" data-k="5-3"><span class="pin">3</span><div class="sum"><div class="r"><span>무료배송</span><span>꺼짐 ○</span></div><div class="r"><span>무료배송 기준 금액</span><span>NT$1,150</span></div></div></div><div class="hl" data-k="5-4"><span class="pin">4</span><div class="bottombar"><span class="btn primary">저장</span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="5-1"><div class="api-top"><span class="pin">1</span><span class="what">새 요금 스위치</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/shipping/policy</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminShipping/AdminShippingController_getAdminShippingPolicy" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminShipping/AdminShippingController_getAdminShippingPolicy" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">기본값은 <b>꺼짐</b>이고, 꺼져 있으면 지금 금액과 똑같다. 켤 때는 확인 창을 한 번 띄운다(국제배송비 할인 스위치와 같은 방식). 문구에 <b>“출고처 · 무게 · 크기가 빈 상품은 주문할 수 없게 됩니다”</b>를 꼭 넣는다. 켜져 있으면 화면 위쪽의 본섬 · 외섬 배송비와 외섬 프로모션은 쓰이지 않으므로 숨긴다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    baseFee:                      60,
+    remoteIslandFee:              100,
+    remoteIslandPromotion:        true,
+    freeShippingThreshold:        1150,
+    internationalDiscountEnabled: false,
+    <span class="k">boxFeeEnabled</span>:                false, <span class="n">// NEW</span>
+    <span class="k">freeShippingEnabled</span>:          false, <span class="n">// NEW</span>
+    <span class="k">postFees</span>: [{                  <span class="n">// NEW</span>
+      maxWeightKg:  5,
+      sameZone:     70,
+      mainIsland:   80,
+      remoteIsland: 100
+    }, …]  <span class="c">// 10 · 15 · 20kg</span>
+  }
+}</div></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/shipping.ts → AdminShippingPolicy</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ShippingPolicyPage/index.tsx</b></div></div>
+<div class="api-row" data-k="5-2"><div class="api-top"><span class="pin">2</span><span class="what">우체국 요금표</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">입력 규칙</span><code>postFees</code></div><p class="api-desc">무게 구간 4줄은 고정이고 <b>금액 12칸만 고친다.</b> 한 칸만 바꿔도 <b>4줄을 순서대로 모두</b> 보낸다. 한국배송비(5kg 까지 NT$990, 초과 1kg 당 NT$170)와 편의점 요금(박스당 NT$70)은 이 화면에서 고칠 수 없다. 안내 문구로만 보여준다.</p><div class="tags"><span class="tag">금액 0 이상 정수</span><span class="tag">maxWeightKg 5 · 10 · 15 · 20 고정</span><span class="tag err">400 줄이 빠짐 · 순서 다름</span><span class="tag err">400 음수 · 소수 · null</span></div></div>
+<div class="api-row" data-k="5-3"><div class="api-top"><span class="pin">3</span><span class="what">무료배송 (지금은 쓰지 않음)</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">화면 규칙</span><code>freeShippingEnabled</code></div><p class="api-desc">새 요금에서는 이 스위치가 꺼져 있으면 <b>기준 금액이 남아 있어도 무료배송이 없다.</b> 나중에 다시 켜면 대만 국내 배송비만 0 이 되고 한국배송비는 그대로 받는다. 새 요금이 꺼져 있을 때는 이 스위치와 상관없이 예전처럼 기준 금액으로 무료배송한다.</p></div>
+<div class="api-row" data-k="5-4"><div class="api-top"><span class="pin">4</span><span class="what">저장</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m patch">PATCH</span><code>/admin/shipping/policy</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminShipping/AdminShippingController_patchAdminShippingPolicy" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminShipping/AdminShippingController_patchAdminShippingPolicy" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><b>바뀐 키만</b> 보낸다(지금 <code>buildPolicyPatch</code> 방식 그대로). 값에 <code>null</code> 을 넣으면 400 이다. <code>PolicyForm</code> 의 <code>key</code> 에 배열을 그대로 넣으면 값이 바뀌어도 같은 글자가 되므로 <code>JSON.stringify(policy.postFees)</code> 를 넣는다. 이미 만든 주문은 바뀌지 않는다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  <span class="k">boxFeeEnabled?</span>:       true,
+  <span class="k">freeShippingEnabled?</span>: false,
+  <span class="k">postFees?</span>: [
+    { maxWeightKg:  5,
+      sameZone:     70,
+      mainIsland:   80,
+      remoteIsland: 100 },
+    …  <span class="c">// 4줄 모두</span>
+  ]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>204 No Content</div><div class="io"><span class="c">// 본문 없음</span>
+<span class="c">// 저장 후 정책을 다시 조회</span></div></div></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ShippingPolicyPage/lib/policyPatch.ts → EditablePolicy</b></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/shipping.ts → PatchAdminShippingPolicyRequest</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ShippingPolicyPage/index.tsx → policySchema, saved, isDirty, PolicyForm 의 key</b></div></div>
+</div><div class="note"><b>스위치를 켜는 순서</b>: API 배포 → 관리자 · 고객 화면 배포 → 운영팀이 모든 판매 상품에 출고처 · 무게 · 크기 입력 → 스위치 켜기. 문제가 생기면 스위치를 끄면 예전 요금으로 돌아간다.</div></div></div></section>
+<section class="screen" id="s6"><div class="screen-head"><span class="no">06</span><h2>상품 상세</h2><span class="route">/product/[id]</span><p class="sub">“14일 이내 출고” 대신 출고처와 출고 범위를 함께 보여준다. 배송비는 “부터”로 안내한다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">SEOUL MOMENT</span><span class="icons">🛒</span></div><div class="hero" style="aspect-ratio:16/9">상품 이미지</div><div class="pad"><div class="brandline"><span class="avatar"></span>ONDO</div><div class="pname">코튼 트윌 오버셔츠</div><div class="price"><span class="now">NT$1,280</span></div><div class="notice"><b>원산지</b> 대한민국</div></div><div class="hl" data-k="6-1"><span class="pin">1</span><div class="pad"><div class="notice" style="margin-top:0"><b>배송정보</b> 해외배송 · 7~14일 내 출고 예정</div></div></div><div class="hl" data-k="6-2"><span class="pin">2</span><div class="pad"><div class="notice" style="margin-top:0"><b>배송비</b> 한국배송비 NT$990부터 + 대만 국내 배송비 NT$70부터</div></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="6-1"><div class="api-top"><span class="pin">1</span><span class="what">배송정보 줄</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/product/v1/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/V1Product/V1ProductController_getProductDetail" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/V1Product/V1ProductController_getProductDetail" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>dispatch</code> 가 있으면 <b><code>dispatch.label</code> 을 그대로</b> 찍는다. 언어별 문구까지 서버가 만든다. <code>null</code> 이면(관리자가 입력 전) 지금처럼 <code>shippingInfo</code> 로 “N일 이내 출고”를 보여준다. <b>둘을 같이 보여주지 않는다.</b> 지금은 줄 전체가 <code>shippingInfo &gt; 0</code> 일 때만 나오므로, 표시 조건도 <code>dispatch</code> 가 있으면 나오게 고친다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    id:           133,
+    origin:       "대한민국",
+    shippingInfo: 14,
+    <span class="k">dispatch?</span>: {  <span class="n">// NEW</span>
+      isOverseas: true,
+      minDays?:   7,
+      maxDays?:   14,
+      <span class="k">label</span>:      "해외배송 · 7~14일 내 출고 예정"
+    }
+  }
+}
+
+<span class="c">// label 의 언어별 값</span>
+<span class="c">// ko     해외배송 · 7~14일 내 출고 예정</span>
+<span class="c">// zh-TW  海外配送 · 預計 7~14 天內出貨</span>
+<span class="c">// en     Ships from overseas · Dispatches in 7~14 days</span></div></div><div class="tags"><span class="tag">Accept-language</span><span class="tag">출고일 입력 전이면 label 은 “해외배송”까지만</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/product.ts</b></div><div class="file">고칠 파일 <b>apps/web/src/views/product/ui/ProductDetailPage.tsx</b></div></div>
+<div class="api-row" data-k="6-2"><div class="api-top"><span class="pin">2</span><span class="what">배송비 안내 줄</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/shipping-policy</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/Shipping/ShippingController_getShippingPolicy" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/Shipping/ShippingController_getShippingPolicy" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">새 요금에서는 박스 수와 무게에 따라 달라지므로 <code>isBoxFeeEnabled</code> 가 <code>true</code> 면 금액 뒤에 <b>“부터”</b>를 붙인다. 대만 국내 배송비는 <b><code>baseFee</code> 와 <code>cvsBoxFee</code> 중 작은 값</b>을 쓴다. 이 상품이 한국 출고(<code>dispatch.isOverseas</code>)면 앞에 한국배송비 <code>koreaBaseFee</code> 를 적고, 아니면 뺀다. 외섬 금액은 적지 않는다(편의점은 외섬도 같은 요금이다). 무료배송 문구는 <code>freeShippingThreshold</code> 가 0 이면 지금 코드대로 숨는다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    baseFee:               80,
+    remoteIslandFee:       100,
+    remoteIslandPromotion: false,
+    freeShippingThreshold: 0,
+    <span class="k">isBoxFeeEnabled</span>:       true, <span class="n">// NEW</span>
+    <span class="k">cvsBoxFee</span>:             70,   <span class="n">// NEW</span>
+    <span class="k">koreaBaseFee</span>:          990   <span class="n">// NEW</span>
+  }
+}</div></div><div class="tags"><span class="tag">인증 없음</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/shipping.ts</b></div><div class="file">고칠 파일 <b>apps/web/src/views/product/ui/ProductDetailPage.tsx → shippingFeeText</b></div></div>
+</div><div class="note">원산지(제조국)와 출고처는 다르다. <b>한국 제조 상품이 대만 창고에 있으면 “대만배송”</b>이다. 원산지로 배송 구분을 추측하지 않는다.</div></div></div></section>
+<section class="screen" id="s7"><div class="screen-head"><span class="no">07</span><h2>장바구니</h2><span class="route">/cart</span><p class="sub">상품 줄에 배송 문구가 붙고, 배송비가 두 줄로 나뉜다. 무료배송 안내는 사라진다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">장바구니</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="7-1"><span class="pin">1</span><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">코튼 트윌 오버셔츠</span><div class="opt">IVORY / M · 2개</div><div class="disp">해외배송 · 7~14일 내 출고 예정</div><div class="pr">NT$2,560</div></span></div><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">캔버스 토트백</span><div class="opt">ECRU / FREE · 1개</div><div class="disp">대만배송 · 3일 내 출고 예정</div><div class="pr">NT$900</div></span></div></div><div class="hl" data-k="7-2"><span class="pin">2</span><div class="sum"><div class="r"><span>상품 금액</span><span>NT$3,460</span></div><div class="r"><span>한국배송비</span><span>NT$990</span></div><div class="r"><span>대만 국내 배송비 (예상)</span><span>NT$160</span></div><div class="r total"><span>예상 결제 금액</span><span>NT$4,610</span></div></div></div><div class="hl" data-k="7-3"><span class="pin">3</span><div class="pad" style="font-size:12px;color:var(--ink-3)">무료배송 진행 막대 없음</div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="7-1"><div class="api-top"><span class="pin">1</span><span class="what">상품 줄의 배송 문구</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/user/cart</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserCart/UserCartController_getUserCart" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserCart/UserCartController_getUserCart" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>dispatch</code> 가 <code>null</code> 이면 문구 줄을 숨긴다. 장바구니는 브라우저에 최대 24시간 캐시되어 배포 직후에는 <code>undefined</code> 일 수 있다. <b><code>item.dispatch?.label</code></b> 로 검사한다. 주문서도 같은 타입을 쓴다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    brandGroups: [{
+      brandName: "ONDO",
+      items: [{
+        productName: "코튼 트윌 오버셔츠",
+        optionText:  "IVORY / M",
+        quantity:    2,
+        totalPrice:  2560,
+        <span class="k">dispatch?</span>: {  <span class="n">// NEW</span>
+          isOverseas: true,
+          minDays?:   7,
+          maxDays?:   14,
+          <span class="k">label</span>:      "해외배송 · 7~14일 내 출고 예정"
+        }
+      }]
+    }]
+  }
+}</div></div><div class="tags"><span class="tag">Accept-language</span><span class="tag">Bearer 필수</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userCart.ts → UserCartItem</b></div><div class="file">고칠 파일 <b>apps/web/src/entities/cart/ui/CartLineRow.tsx</b></div></div>
+<div class="api-row" data-k="7-2"><div class="api-top"><span class="pin">2</span><span class="what">금액 요약</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m post">POST</span><code>/user/cart/preview</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserCart/UserCartController_postUserCartPreview" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserCart/UserCartController_postUserCartPreview" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">고른 상품만 다시 계산한 값이다. 본섬 주소배송 기준 예상이라 주문서 금액과 다를 수 있다. <b>한국배송비 줄은 0 보다 클 때만</b> 그린다. <code>shippingUnavailableReason</code> 이 있으면 배송비가 정해지지 않은 것이므로 <b>“무료배송”으로 표시하지 않고</b> 이유를 보여주고, 한국배송비 줄은 숨기고 합계는 “-”로 둔다. <code>estimateShipping</code> 추정은 없앤다(무게와 박스로 정해져 화면에서 나눌 수 없다). 대신 <b>응답이 없는 경우를 셋으로 나눈다.</b> 고른 상품이 없으면 배송비 “-”와 합계 NT$0, 첫 응답 전이면 “계산 중”, 실패면 “다시 시도해 주세요”.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  cartItemIds: [17, 18]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    totalProductAmount:   3460,
+    estimatedShippingFee: 1150,
+    <span class="k">koreaShippingFee</span>:     990,  <span class="n">// NEW</span>
+    <span class="k">domesticShippingFee</span>:  160,  <span class="n">// NEW</span>
+    <span class="k">shippingUnavailableReason?</span>: null, <span class="n">// NEW</span>
+    freeShippingThreshold: 0,
+    amountToFreeShipping:  0,
+    estimatedTotalAmount:  4610
+  }
+}</div></div></div><div class="tags"><span class="tag">cartItemIds 1건 이상</span><span class="tag">두 배송비의 합 = estimatedShippingFee</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userCart.ts → GetUserCartRes</b></div><div class="file">고칠 파일 <b>apps/web/src/features/cart/ui/CartList.tsx · CartSummary.tsx · CartBar.tsx</b></div><div class="file">고칠 파일 <b>apps/web/src/features/cart/model/useCartPreview.ts → isError 도 돌려주기</b></div><div class="file">고칠 파일 <b>apps/web/src/entities/cart/model/cartSelectors.ts · entities/cart/index.ts → estimateShipping 삭제</b></div></div>
+<div class="api-row" data-k="7-3"><div class="api-top"><span class="pin">3</span><span class="what">무료배송 안내</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">화면 규칙</span><code>freeShippingThreshold</code></div><p class="api-desc">새 요금에서는 서버가 <b>0</b> 을 준다. 진행 막대와 상품 상세 문구는 이미 0 이면 숨게 되어 있으니 <b>그 조건을 그대로 두고 확인만 한다.</b> 화면에 1,150 을 직접 쓰지 않는다. 홈 배너나 공지 이미지 안의 무료배송 문구는 코드로 숨길 수 없으니 운영팀이 내린다.</p><div class="file">고칠 파일 <b>apps/web/src/features/cart/ui/CartBenefitProgress.tsx (확인만)</b></div></div>
+</div><div class="note">요약 아래의 “외섬은 NT$○○입니다” 안내도 새 요금에서는 1박스 5kg 이하일 때만 맞다. <code>GET /shipping-policy</code> 의 <code>isBoxFeeEnabled</code> 가 <code>true</code> 면 <b>외섬 금액을 뺀 문구</b>로 바꾼다.</div></div></div></section>
+<section class="screen" id="s8"><div class="screen-head"><span class="no">08</span><h2>주문서</h2><span class="route">/order</span><p class="sub">받는 방법마다 박스 수와 배송비를 비교해서 고른다. <b>상품금액 + 한국배송비 + 대만 국내 배송비 - 국제배송비 지원 할인(지금은 꺼짐) = 결제 금액.</b></p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">주문서</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="8-1"><span class="pin">1</span><div class="sec-head"><b>받는 방법</b></div><table class="tbl tight"><tr><th>받는 방법</th><th>박스</th><th>대만 국내 배송비</th></tr>
+<tr><td><b>주소배송 (우체국)</b></td><td>2</td><td>NT$140</td></tr>
+<tr><td><b>7-ELEVEN</b></td><td>2</td><td>NT$140</td></tr>
+<tr><td><b>全家</b></td><td>2</td><td>NT$140</td></tr></table></div><div class="hl" data-k="8-2"><span class="pin">2</span><div class="sum"><div class="r"><span>상품 금액</span><span>NT$3,460</span></div><div class="r"><span>한국배송비</span><span>NT$990</span></div><div class="r"><span>대만 국내 배송비 (2박스)</span><span>NT$140</span></div><div class="r total"><span>결제 금액</span><span>NT$4,590</span></div></div></div><div class="hl" data-k="8-3"><span class="pin">3</span><div class="notice" style="margin:12px 18px"><span style="color:var(--ink-3)">다른 예: 긴 변이 60cm 인 상품을 담았을 때</span><br><b class="miss">7-ELEVEN · 全家 선택 불가</b><br>상품 크기가 편의점 규격을 넘어요</div></div><div class="hl" data-k="8-4"><span class="pin">4</span><div class="bottombar"><span class="btn primary">결제하기</span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="8-1"><div class="api-top"><span class="pin">1</span><span class="what">받는 방법 비교</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m post">POST</span><code>/user/order/preview</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_postUserOrderPreview" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_postUserOrderPreview" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>shippingOptions</code> 에 주소배송 · 7-ELEVEN · 全家 세 가지가 <b>기본으로 함께</b> 온다. 방법을 바꿔 가며 여러 번 부를 필요가 없다. <b>새 요금이 꺼져 있으면 빈 배열</b>이니 비교 표를 숨기고 지금 화면 그대로 쓴다. 편의점을 고른 뒤에도 입력한 <code>city</code> · <code>district</code> 를 같이 보내면 주소배송 비교 금액이 그 주소 기준으로 나온다. 보내지 않았으면 본섬 타지역 기준이니 주소배송 금액 옆에 “예상”을 붙인다. <b>지금 코드는 편의점일 때 주소를 세 곳에서 버리므로 아래 파일을 모두 고쳐야 한다.</b> 둘 다 있을 때만 보낸다(빈 문자열은 400).</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  cartItemIds*: [17, 18],   <span class="c">// ①</span>
+  items*: [{                <span class="c">// ②</span>
+    productVariantId: 501,
+    quantity:         2
+  }],                       <span class="c">// ①·② 중 하나만</span>
+  <span class="k">shippingType?</span>:  "CVS",
+  cvsStoreToken?: "3f9c1a7b…",
+  city?:          "臺北市",
+  district?:      "信義區"
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    <span class="k">shippingOptions</span>: [{  <span class="n">// NEW</span>
+      shippingType:       "HOME",
+      cvsChain?:          null,
+      <span class="k">isAvailable</span>:        true,
+      unavailableReason?: null,
+      <span class="k">boxCount</span>:           2,
+      <span class="k">fee</span>:                140
+    }, {
+      shippingType:       "CVS",
+      cvsChain?:          "UNIMART",
+      isAvailable:        true,
+      unavailableReason?: null,
+      boxCount:           2,
+      fee:                140
+    }, …]  <span class="c">// FAMI</span>
+  }
+}</div></div></div><div class="tags"><span class="tag">Bearer 필수</span><span class="tag">Accept-language</span><span class="tag">편의점은 박스당 상품금액 NT$20,000</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userOrder.ts → PostUserOrderPreviewRes, UserOrderPreviewShipping</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/model/useOrderShipping.ts → previewShipping</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/model/useOrderItems.ts</b></div><div class="file">고칠 파일 <b>apps/web/src/entities/order/api/useOrderPreviewQuery.ts → toPreviewRequest</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderShippingSection.tsx · OrderShippingMethodTabs.tsx</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderCvsPickupPanel.tsx → 선택지에서 HILIFE 만 뺀다</b></div></div>
+<div class="api-row" data-k="8-2"><div class="api-top"><span class="pin">2</span><span class="what">금액</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>koreaShippingFee · domesticShippingFee</code></div><p class="api-desc"><b>편의점 탭이면 매장을 고르기 전에도 <code>shippingType: "CVS"</code> 를 보낸다.</b> 지금 <code>useOrderItems</code> 는 매장이 없으면 배송 정보를 아예 빼고 보내서 주소배송 금액이 나온다. <code>isShippingEstimated</code> 가 <code>true</code> 면 대만 국내 배송비 줄은 지금처럼 “배송지 입력 후 확정”으로 두고 <b>합계는 <code>totalAmount - domesticShippingFee</code></b> 로 보여준다(한국배송비는 주소와 상관없어 이때도 확정이다). 그 밖에는 <code>totalAmount</code> 를 그대로 쓴다. <b>이 응답에는 <code>shippingBoxCount</code> 가 없다.</b> “(2박스)”는 <code>shippingOptions</code> 에서 고른 방법의 <code>boxCount</code> 를 쓰고, 매장을 고르기 전이면 숨긴다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    totalProductAmount:  3460,
+    shippingFee:         1130,
+    <span class="k">koreaShippingFee</span>:    990,   <span class="n">// NEW</span>
+    <span class="k">domesticShippingFee</span>: 140,   <span class="n">// NEW</span>
+    <span class="k">shippingUnavailableReason?</span>: null, <span class="n">// NEW</span>
+    isShippingEstimated: false,
+    totalAmount:         4590
+  }
+}</div></div><div class="tags"><span class="tag">두 배송비의 합 = shippingFee</span></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderAmountRows.tsx (주문 상세와 함께 쓴다)</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderItemList.tsx → 배송비 한 번 청구 안내 숨김</b></div><div class="file">고칠 파일 <b>apps/web/src/views/order/ui/OrderPage.tsx</b></div></div>
+<div class="api-row" data-k="8-3"><div class="api-top"><span class="pin">3</span><span class="what">고를 수 없는 방법</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>unavailableReason</code></div><p class="api-desc"><code>isAvailable</code> 이 <code>false</code> 면 <code>boxCount</code> 와 <code>fee</code> 는 0 이다. <b>0원이나 무료로 보여주지 않고</b> 선택을 막고 이유를 적는다. 단 <code>UNSUPPORTED_STORE</code> 는 <b>고른 매장만</b> 안 되는 것이다. 편의점 선택지와 “매장 다시 고르기”는 열어 두고 결제 버튼만 막는다. 고른 방법에 이유가 있으면 한국배송비 줄을 숨기고 합계도 “-”로 둔다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>값 목록</div><div class="io"><span class="c">// unavailableReason 값</span>
+<span class="c">// MISSING_PRODUCT_INFO  상품 정보 미입력</span>
+<span class="c">// OVER_SIZE             상품 1개가 크기 초과</span>
+<span class="c">// OVER_WEIGHT           상품 1개가 무게 초과</span>
+<span class="c">// OVER_AMOUNT           상품 1개가 NT$20,000 초과</span>
+<span class="c">// UNSUPPORTED_STORE     보내지 않는 편의점 · 매장</span></div></div></div>
+<div class="api-row" data-k="8-4"><div class="api-top"><span class="pin">4</span><span class="what">주문하기</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m post">POST</span><code>/user/order</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_postUserOrder" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_postUserOrder" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">요청은 그대로다. 고른 방법으로 보낼 수 없으면 <b>409</b> 와 이유가 온다. 이미 있는 409 처리(미리보기 다시 받기)에 걸리지만, 그 전에 <code>shippingUnavailableReason</code> 이 있으면 <b>버튼을 막는다.</b> <code>data.shippingUnavailableReason</code> 이 있는 409 는 서버 <code>message</code>(영문) 대신 번역한 이유를 보여준다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 409</div><div class="io">{
+  message: "Cannot ship with …",
+  code:    "CONFLICT",
+  data: {
+    <span class="k">shippingUnavailableReason</span>: "OVER_SIZE",
+    <span class="k">productItemIds</span>: []  <span class="c">// 정보가 빈 상품</span>
+  }
+}</div></div><div class="tags"><span class="tag err">409 배송 불가</span><span class="tag err">409 구매할 수 없는 상품</span></div><div class="file">고칠 파일 <b>apps/web/src/features/order/model/useOrderSubmit.ts → handleCreateError</b></div><div class="file">고칠 파일 <b>apps/web/src/shared/lib/utils/error.ts → ApiErrorData</b></div></div>
+</div><div class="note"><b>한국 출고 상품과 대만 출고 상품은 박스가 따로 나간다.</b> 그래서 위 예시는 2박스다. 지금 주문서와 주문 상세에 있는 “브랜드가 달라도 배송비는 주문 1건에 한 번만 청구됩니다” 안내는 새 요금에서 사실이 아니므로 숨긴다. 萊爾富(Hi-Life)는 정책상 쓰지 않으므로 선택지에서 뺀다. 외섬 매장은 7-ELEVEN 만 된다.</div></div></div></section>
+<section class="screen" id="s9"><div class="screen-head"><span class="no">09</span><h2>주문 목록</h2><span class="route">/mypage/order</span><p class="sub">대표 상품 1개와 “외 N건” 대신, 상품을 처음부터 전부 펼친다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">주문 내역</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="9-2"><span class="pin">2</span><div class="sec-head"><b>SM26121448203957</b><span style="color:var(--green)">결제 완료</span></div></div><div class="hl" data-k="9-1"><span class="pin">1</span><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">코튼 트윌 오버셔츠</span><div class="opt">IVORY / M · 2개</div><div class="disp">해외배송 · 7~14일 내 출고 예정</div><div class="pr">NT$1,280 <span style="font-weight:400;color:var(--ink-3);font-size:11px">/ 개</span></div></span></div><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">캔버스 토트백</span><div class="opt">ECRU / FREE · 1개</div><div class="disp">대만배송 · 3일 내 출고 예정</div><div class="pr">NT$900 <span style="font-weight:400;color:var(--ink-3);font-size:11px">/ 개</span></div></span></div></div><div class="pad" style="text-align:center;font-size:12px;color:var(--ink-3)">누르면 주문 상세로</div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="9-1"><div class="api-top"><span class="pin">1</span><span class="what">상품 전부 표시</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/user/order</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrderList" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrderList" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">주문마다 <code>items[]</code> 가 새로 들어온다. 상품명 · 옵션 · 수량 · <b>개당 가격(<code>unitDiscountPrice</code>)</b> · 배송 문구를 줄마다 표시한다. <b>“펼치기” 버튼은 만들지 않는다.</b></p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 1,
+    list: [{
+      orderId:     481,
+      orderNumber: "SM26121448203957",
+      <span class="k">items</span>: [{  <span class="n">// NEW</span>
+        orderItemId:       901,
+        productItemId:     133,
+        brandName:         "ONDO",
+        <span class="k">productName</span>:       "코튼 트윌 오버셔츠",
+        <span class="k">optionText</span>:        "IVORY / M",
+        imageUrl:          "https://…",
+        <span class="k">unitDiscountPrice</span>: 1280,
+        <span class="k">quantity</span>:          2,
+        totalPrice:        2560,
+        <span class="k">dispatch?</span>:         { label, … }
+      }, …]
+    }]
+  }
+}</div></div><div class="tags"><span class="tag">Bearer 필수</span><span class="tag">Accept-language</span><span class="tag">결제 전(PENDING) 주문은 안 나옴</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userOrder.ts → UserOrderListItem</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderListCard.tsx</b></div></div>
+<div class="api-row" data-k="9-2"><div class="api-top"><span class="pin">2</span><span class="what">카드 머리 · 총액</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">화면 규칙</span><code>totalAmount 표시 안 함</code></div><p class="api-desc"><b>주문 총액은 목록에서 빼고 상세에서만</b> 보여준다(운영 요청). 카드를 누르면 지금처럼 상세로 간다. <code>representative*</code> 와 <code>itemCount</code> 는 응답에 남아 있지만 이 화면에서는 더 쓰지 않는다.</p></div>
+</div><div class="note">상품명 · 가격 · 배송 문구는 전부 <b>주문 시점 값</b>이다. 상품 API 로 다시 조회하지 않는다. 출고 정보를 넣기 전에 들어온 주문은 <code>dispatch</code> 가 <code>null</code> 이다.</div></div></div></section>
+<section class="screen" id="s10"><div class="screen-head"><span class="no">10</span><h2>주문 상세</h2><span class="route">/mypage/order/[id]</span><p class="sub">결제 수단 줄, 상품 줄, 금액 줄 세 곳이 바뀐다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">주문 상세</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="10-1"><span class="pin">1</span><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">코튼 트윌 오버셔츠</span><div class="opt">IVORY / M · 2개</div><div class="disp">해외배송 · 7~14일 내 출고 예정</div><div class="pr">NT$2,560</div></span></div><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">캔버스 토트백</span><div class="opt">ECRU / FREE · 1개</div><div class="disp">대만배송 · 3일 내 출고 예정</div><div class="pr">NT$900</div></span></div></div><div class="hl" data-k="10-2"><span class="pin">2</span><div class="sum"><div class="r"><span>결제 수단</span><span>ECPay (신용카드)</span></div></div></div><div class="hl" data-k="10-3"><span class="pin">3</span><div class="sum"><div class="r"><span>상품 금액</span><span>NT$3,460</span></div><div class="r"><span>한국배송비</span><span>NT$990</span></div><div class="r"><span>대만 국내 배송비 (2박스)</span><span>NT$140</span></div><div class="r total"><span>결제 금액</span><span>NT$4,590</span></div></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="10-1"><div class="api-top"><span class="pin">1</span><span class="what">상품 줄의 배송 문구</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/user/order/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrder" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrder" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>items[]</code> 는 주문 목록과 같은 모양이라 <b>타입만 함께 쓴다.</b> 목록 카드는 전체가 링크라서 상품 링크가 든 상세의 줄 컴포넌트를 넣으면 링크가 겹친다. 상세는 <code>toOrderItemGroups</code> 가 필드를 하나씩 옮기므로 <b>거기에 <code>dispatch</code> 를 더하지 않으면 문구가 조용히 빠진다.</b></p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    orderNumber:        "SM26121448203957",
+    paymentMethod:      "ECPAY",
+    <span class="k">paymentMethodLabel</span>: "ECPay (신용카드)",  <span class="n">// NEW</span>
+    totalAmount:        4590,
+    items: [{
+      productName: "코튼 트윌 오버셔츠",
+      <span class="k">dispatch?</span>:   { label, … }  <span class="n">// NEW</span>
+    }, …]
+  }
+}</div></div><div class="tags"><span class="tag">Bearer 필수</span><span class="tag">Accept-language</span><span class="tag err">404 주문 없음</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userOrder.ts → UserOrderItem, GetUserOrderDetailRes</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/model/orderDetail.ts → toOrderItemGroups</b></div></div>
+<div class="api-row" data-k="10-2"><div class="api-top"><span class="pin">2</span><span class="what">결제 수단</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>paymentMethodLabel</code></div><p class="api-desc">지금은 <code>METHOD_LABEL</code> 로 “ECPay”만 찍는다. 이것을 <b><code>paymentMethodLabel</code> 그대로</b>로 바꾼다. 실제 결제 방식을 아직 모르면 서버가 “ECPay”만 준다.</p><div class="tags"><span class="tag">ECPay (신용카드)</span><span class="tag">ECPay (ATM 이체)</span><span class="tag">ECPay</span><span class="tag">LINE Pay</span></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderDetail.tsx → toPaymentRows, METHOD_LABEL 삭제</b></div></div>
+<div class="api-row" data-k="10-3"><div class="api-top"><span class="pin">3</span><span class="what">금액</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>koreaShippingFee · domesticShippingFee</code></div><p class="api-desc">주문서와 같은 <code>OrderAmountRows</code> 를 쓴다. <b>예전 주문은 <code>koreaShippingFee</code> 가 0, <code>shippingBoxCount</code> 가 <code>null</code></b> 이다. 그러면 한국배송비 줄과 “(N박스)”를 숨기고 지금 문구 그대로 배송비 한 줄만 보여준다. <b>새 요금 주문인지는 <code>shippingBoxCount</code> 가 <code>null</code> 이 아닌지로 본다.</b></p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    totalProductAmount:  3460,
+    shippingFee:         1130,
+    <span class="k">koreaShippingFee</span>:    990,  <span class="n">// NEW</span>
+    <span class="k">domesticShippingFee</span>: 140,  <span class="n">// NEW</span>
+    <span class="k">shippingBoxCount?</span>:   2,    <span class="n">// NEW</span>
+    totalAmount:         4590
+  }
+}</div></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderAmountRows.tsx</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderDetail.tsx</b></div></div>
+</div></div></div></section><section class="flow" id="flow"><h2>호출 순서 한 장</h2><p class="lede">운영팀이 출고 정보를 넣고 새 요금을 켠 뒤, 고객이 배송 방법을 골라 주문하고, 관리자가 확인하기까지.</p><div class="steps"><div class="step"><div class="n">01</div><div><h4>운영팀이 미입력 상품을 찾는다</h4><p>목록에서 <code>shipFrom</code> · <code>weightG</code> 가 비어 있는 상품을 본다.</p><span class="ep">GET /admin/product/item</span> </div></div><div class="step"><div class="n">02</div><div><h4>출고 정보만 저장한다</h4><p><code>variantList</code> 없이 7개 필드만 보낸다.</p><span class="ep">PATCH /admin/product/item/{id}</span> </div></div><div class="step"><div class="n">03</div><div><h4>새 요금을 켠다</h4><p>모든 판매 상품의 입력이 끝난 뒤에 <code>boxFeeEnabled: true</code>.</p><span class="ep">PATCH /admin/shipping/policy</span> </div></div><div class="step"><div class="n">04</div><div><h4>고객이 상품과 장바구니를 본다</h4><p><code>dispatch.label</code> 과 예상 배송비가 나온다.</p><span class="ep">GET /product/v1/{id}</span> <span class="ep">GET /shipping-policy</span> <span class="ep">GET /user/cart</span> <span class="ep">POST /user/cart/preview</span> </div></div><div class="step"><div class="n">05</div><div><h4>주문서에서 받는 방법을 비교한다</h4><p>주소나 매장이 정해질 때마다 다시 부른다. 세 방법의 요금이 한 번에 온다.</p><span class="ep">POST /user/order/preview</span> </div></div><div class="step"><div class="n">06</div><div><h4>주문한다</h4><p>이때의 배송 문구 · 배송비 · 박스 수가 주문에 저장된다. 이후 상품이나 요금을 고쳐도 주문은 그대로다.</p><span class="ep">POST /user/order</span> </div></div><div class="step"><div class="n">07</div><div><h4>주문 목록과 상세를 본다</h4><p>목록은 상품 전부, 상세는 총액과 결제 수단까지.</p><span class="ep">GET /user/order</span> <span class="ep">GET /user/order/{id}</span> </div></div><div class="step"><div class="n">08</div><div><h4>관리자가 결제 이력을 확인한다</h4><p>주문번호나 거래번호로 찾아 시도 이력을 본다.</p><span class="ep">GET /admin/order?search=</span> <span class="ep">GET /admin/order/{id}</span> </div></div></div></section><section class="ai" id="ai"><h2>AI 작업 지시문</h2><p class="lede">아래를 복사해 프론트 저장소를 연 AI 에게 그대로 준다. 파일 경로는 2026-12-09 <code>develop</code>(318d48db) 기준이다.</p><button class="copy" type="button" id="copy">지시문 복사</button><pre id="prompt"># 작업: 서울모먼트 주문배송 개편 화면 반영 (출고 정보 · 결제 이력 · 새 배송비)
+
+저장소: seoul-moment-fe (apps/admin, apps/web). 저장소의 CLAUDE.md 규칙을 먼저 읽고 따른다.
+API: https://api-dev.seoulmoment.com.tw (DEV). 스펙: /docs, /docs-json
+아래에 없는 필드나 엔드포인트를 추측해서 만들지 않는다. 헷갈리면 /docs-json 을 확인한다.
+
+## 1. 타입
+
+type ShipFrom = "KOREA" | "TAIWAN_WAREHOUSE" | "TAIWAN_PARTNER";
+
+// 관리자: 상품 아이템 목록·상세 응답, 등록·수정 요청에 공통
+interface AdminProductDispatchInfo {
+  shipFrom?: ShipFrom | null;
+  dispatchMinDays?: number | null;  // 0~365, 달력일, 정수
+  dispatchMaxDays?: number | null;  // 1~365, 달력일, 정수
+  weightG?: number | null;          // 1~1000000, g, 정수
+  packageLengthCm?: number | null;  // 1~1000, cm, 정수
+  packageWidthCm?: number | null;   // 1~1000, cm, 정수
+  packageHeightCm?: number | null;  // 1~1000, cm, 정수
+}
+// 상품 아이템 목록 응답에는 productName: string | null 도 새로 있다
+
+// 관리자: 주문 상세 data.payments[], 회원 주문 목록 list[].payments[] (오래된 순)
+// 기존 AdminOrderPayment(apps/admin/src/shared/services/order.ts)에 세 필드만 더한 모양이다
+interface AdminPaymentAttempt extends AdminOrderPayment {
+  merchantTradeNo: string | null;   // 우리가 PG 에 보낸 거래번호
+  requestedAt: string | null;       // 결제를 시작한 시각
+  failureMessage: string | null;
+}
+// status: READY | REQUESTED | WAITING_DEPOSIT | PAID | FAILED | CANCELED | EXPIRED
+// failureCode "SUPERSEDED" = 실패가 아니라 고객이 다시 결제해 밀려난 시도
+
+// 그 밖에 새로 생긴 필드
+// 관리자 주문 상세 data.order.paymentMethodLabel: string
+// 관리자 회원 주문 목록 list[].cancellationRequestedAt: string | null
+// 고객 주문상세 data.paymentMethodLabel: string
+// 고객 주문목록 data.list[].items: UserOrderItem[]  (주문상세 items 와 같은 타입)
+
+// 고객: 상품상세 data.dispatch
+//       장바구니·주문서 data.brandGroups[].items[].dispatch
+//       주문목록 data.list[].items[].dispatch, 주문상세 data.items[].dispatch
+interface DispatchInfo {
+  isOverseas: boolean;
+  minDays: number | null;
+  maxDays: number | null;
+  label: string;                    // 번역까지 끝난 문구. 그대로 출력
+}
+// 서버는 DispatchInfo | null 을 준다. 장바구니는 localStorage 에 최대 24시간 캐시되어
+// 배포 직후에는 undefined 일 수 있다. item.dispatch?.label 로 검사한다
+
+// 새 배송비. 관리자가 boxFeeEnabled 를 켜기 전까지는 아래 값이 "꺼짐" 모양으로 온다
+interface PostFeeRow {              // 우체국 요금 한 줄 (박스당 NT$)
+  maxWeightKg: 5 | 10 | 15 | 20;
+  sameZone: number; mainIsland: number; remoteIsland: number;
+}
+// 관리자 정책 GET · PATCH /admin/shipping/policy 에 추가
+interface AdminShippingPolicyAdded {
+  boxFeeEnabled: boolean;           // 새 요금 스위치
+  freeShippingEnabled: boolean;     // 새 요금에서 무료배송
+  postFees: PostFeeRow[];           // 항상 4줄. PATCH 도 4줄을 순서대로 모두
+}
+// 공개 정책 GET /shipping-policy 에 추가
+interface ShippingPolicyAdded {
+  isBoxFeeEnabled: boolean; cvsBoxFee: number; koreaBaseFee: number;
+}
+type ShippingUnavailableReason =
+  | "MISSING_PRODUCT_INFO" | "OVER_SIZE" | "OVER_WEIGHT" | "OVER_AMOUNT" | "UNSUPPORTED_STORE";
+// 장바구니 조회·미리보기, 주문서 미리보기 응답에 추가
+interface ShippingFeeBreakdown {
+  koreaShippingFee: number;         // 꺼짐이거나 한국 출고 상품이 없으면 0
+  domesticShippingFee: number;
+  shippingUnavailableReason: ShippingUnavailableReason | null;
+}
+// 주문서 미리보기 응답에만 추가. 꺼짐이면 빈 배열, 켜짐이면 HOME · UNIMART · FAMI 순서
+interface ShippingOption {
+  shippingType: "HOME" | "CVS";
+  cvsChain: "UNIMART" | "FAMI" | "HILIFE" | null;
+  isAvailable: boolean;
+  unavailableReason: ShippingUnavailableReason | null;
+  boxCount: number; fee: number;    // isAvailable 이 false 면 둘 다 0
+}
+// 고객 주문상세 data, 관리자 주문상세 data.order 에 추가
+//   koreaShippingFee: number (예전 주문 0), domesticShippingFee: number,
+//   shippingBoxCount: number | null (예전 주문 null)
+// 기존 shippingFee · estimatedShippingFee 는 두 배송비의 합이다
+
+## 2. 관리자 (apps/admin)
+
+[ ] 상품 목록: 상품명 · 출고처 · 출고일 · 무게 열 추가. null 이면 "미입력"
+    apps/admin/src/shared/services/products.ts
+    apps/admin/src/pages/ProductPage/components/ProductTable.tsx
+[ ] 상품 목록: 행에서 출고 정보 7개만 입력하는 작은 창. PATCH /admin/product/item/{id}
+    기존 useUpdateAdminProductItemMutation 을 재사용한다
+[ ] 상품 등록·수정: "배송 정보" 카드에 같은 입력 칸 추가
+    apps/admin/src/pages/ProductPage/components/ShippingInfoSection.tsx
+    apps/admin/src/pages/ProductPage/types.ts, utils.ts (검증·초기값)
+    apps/admin/src/pages/ProductPage/AddPage/components/ProductAddForm.tsx
+    apps/admin/src/pages/ProductPage/EditPage/components/ProductEditForm.tsx
+[ ] 상품 수정: 옵션을 고쳤을 때만 variantList 전송 (ProductEditForm.tsx 의 onSubmit)
+    비교 기준은 buildInitialValues(detail).variants 다. SKU·재고·옵션 ID 가 모두 같으면 키를 뺀다.
+    formik.dirty 와 formik.initialValues 는 빈 폼이 기준이라 항상 "바뀜"이므로 쓰지 않는다
+[ ] 주문 상세 서랍: 결제 시도 이력 표, 결제 수단은 order.paymentMethodLabel
+    apps/admin/src/shared/services/order.ts
+    apps/admin/src/pages/OrderPage/components/OrderDrawer.tsx
+[ ] 주문 검색창 안내 문구에 "거래번호" 추가
+    apps/admin/src/pages/OrderPage/components/OrderFilters.tsx
+[ ] 회원 상세 주문 탭: payments[] 펼치기, cancellationRequestedAt 이 있고
+    status 가 CANCELED 가 아닐 때만 "취소 요청" 배지
+    apps/admin/src/shared/services/member.ts
+    apps/admin/src/pages/MemberPage/DetailPage/components/MemberOrderPanel.tsx
+[ ] 배송비 정책: 새 요금 스위치(켤 때 확인 창), 우체국 요금표 4줄 x 3칸, 무료배송 스위치
+    확인 창 문구에 "출고처 · 무게 · 크기가 빈 상품은 주문할 수 없게 됩니다"를 넣는다
+    boxFeeEnabled 가 true 면 본섬·외섬 배송비와 외섬 프로모션 표시를 숨긴다
+    apps/admin/src/shared/services/shipping.ts
+    apps/admin/src/pages/ShippingPolicyPage/index.tsx (policySchema · saved · isDirty 에 새 키 3개.
+      PolicyForm 의 key 에는 JSON.stringify(policy.postFees) 를 넣는다)
+    apps/admin/src/pages/ShippingPolicyPage/lib/policyPatch.ts (postFees 는 값 비교, 바뀌면 4줄 전부. policyPatch.test.ts 도 고친다)
+[ ] 주문 상세 서랍 가격 내역: 한국배송비 · 대만 국내 배송비(N박스) 두 줄
+    apps/admin/src/pages/OrderPage/components/OrderDrawer.tsx
+
+## 3. 고객 (apps/web)
+
+[ ] 상품상세: dispatch 가 있으면 dispatch.label, 없으면 기존 shippingInfo 문구.
+    지금은 줄 전체가 shippingInfo &gt; 0 안에 있다. 표시 조건을 dispatch || shippingInfo &gt; 0 으로 바꾼다
+    apps/web/src/shared/services/product.ts
+    apps/web/src/views/product/ui/ProductDetailPage.tsx
+[ ] 장바구니·주문서: 상품 줄에 dispatch.label
+    apps/web/src/shared/services/userCart.ts
+    apps/web/src/entities/cart/ui/CartLineRow.tsx
+    apps/web/src/features/order/ui/OrderItemList.tsx
+[ ] 주문목록: items[] 전부 표시(상품명·옵션·수량·개당 가격 unitDiscountPrice·배송 문구).
+    "외 N건"과 총액은 뺀다. 카드를 누르면 기존처럼 상세로 간다.
+    카드 전체가 링크이므로 상품 줄에는 링크를 넣지 않는다(OrderItemList 를 재사용하지 않는다)
+    apps/web/src/shared/services/userOrder.ts
+    apps/web/src/features/order/ui/OrderListCard.tsx
+[ ] 주문상세: 상품 줄에 dispatch.label, 결제 수단은 paymentMethodLabel
+    apps/web/src/shared/services/userOrder.ts (UserOrderItem 에 dispatch)
+    apps/web/src/features/order/model/orderDetail.ts (toOrderItemGroups 가 dispatch 를 옮기게. 빠지면 문구가 안 나온다)
+    apps/web/src/features/order/ui/OrderDetail.tsx
+[ ] 상품상세 배송비 줄: isBoxFeeEnabled 면 min(baseFee, cvsBoxFee) 에 "부터"를 붙인다.
+    dispatch.isOverseas 면 앞에 koreaBaseFee 도 "부터"로 적는다. 외섬 금액은 적지 않는다
+    apps/web/src/shared/services/shipping.ts
+    apps/web/src/views/product/ui/ProductDetailPage.tsx (shippingFeeText)
+[ ] 금액 줄 공통 규칙 (장바구니 · 주문서 · 주문상세)
+    - 새 요금인지 판단: 주문서는 shippingOptions 가 비어 있지 않은지, 주문상세는 shippingBoxCount 가
+      null 이 아닌지, 장바구니는 GET /shipping-policy 의 isBoxFeeEnabled (useShippingPolicyQuery 재사용)
+    - koreaShippingFee &gt; 0 이면 "한국배송비" 줄을 그린다. 0 이면 줄을 숨긴다
+    - 배송비 줄 값은 domesticShippingFee. 줄 이름은 새 요금일 때만 "대만 국내 배송비", 아니면 지금 문구
+    - shippingUnavailableReason 이 있으면 배송비 줄에 이유를 적고, 한국배송비 줄을 숨기고, 합계는 "-".
+      하단 바(CartBar, OrderBar)의 합계도 같다. "무료배송"으로 그리지 않는다
+    - 이유가 없고 domesticShippingFee 가 0 일 때만 "무료배송"
+[ ] 장바구니: 위 규칙 적용. estimateShipping 추정을 없애고 preview 가 없는 경우를 셋으로 나눈다
+    고른 상품 없음: 배송비 "-", 합계 NT$0 / 첫 응답 전: "계산 중" / 실패: "다시 시도해 주세요"
+    요약 아래 cart_shipping_estimate_note 는 새 요금이면 외섬 금액을 뺀 문구로 바꾼다
+    apps/web/src/shared/services/userCart.ts
+    apps/web/src/features/cart/ui/CartList.tsx, CartSummary.tsx, CartBar.tsx
+    apps/web/src/features/cart/model/useCartPreview.ts (isError 도 돌려준다)
+    apps/web/src/entities/cart/model/cartSelectors.ts, index.ts (estimateShipping 과 export, 테스트 삭제)
+[ ] 주문서: shippingOptions 가 있으면 받는 방법별 박스 수 · 배송비 비교를 보여준다. 빈 배열이면 지금 화면
+    - isAvailable 이 false 인 방법은 고를 수 없게 하고 이유를 적는다.
+      단 UNSUPPORTED_STORE 는 고른 매장만 안 되는 것이라 선택지와 "매장 다시 고르기"는 막지 않는다
+    - 미리보기 응답에는 shippingBoxCount 가 없다. 박스 수는 shippingOptions 에서 고른 방법
+      (HOME, 또는 cvsChain 이 고른 매장의 chain)의 boxCount. 매장을 고르기 전이면 숨긴다
+    - isShippingEstimated 가 true 면 대만 국내 배송비 줄은 지금처럼 "배송지 입력 후 확정",
+      합계는 totalAmount - domesticShippingFee. 한국배송비는 이때도 확정값이다
+    - 주소를 보내지 않았으면 비교 표의 주소배송 금액 옆에 "예상"
+    - 편의점 탭이면 매장을 고르기 전에도 shippingType: "CVS" 를 보낸다
+      (지금 useOrderItems 는 매장이 없으면 배송 정보를 빼서 주소배송 금액이 나온다)
+    - 입력한 city · district 가 있으면 편의점일 때도 같이 보낸다 (주소배송 비교 금액용)
+      둘 다 있을 때만 보낸다(빈 문자열은 400). 지금은 useOrderShipping 의 previewShipping,
+      useOrderItems, useOrderPreviewQuery 의 toPreviewRequest 세 곳이 주소를 버리고
+      UserOrderPreviewShipping 타입도 막고 있다. 네 곳을 모두 고친다
+    - 萊爾富(HILIFE)는 OrderCvsPickupPanel 이 그리는 선택지에서만 뺀다.
+      cvsChain.ts 의 이름표는 예전 주문에 쓰이므로 그대로 둔다
+    - order_single_shipping_fee_note("배송비는 주문 1건에 한 번만")는 새 요금이면 숨긴다 (주문상세도)
+    - shippingUnavailableReason 이 있으면 결제 버튼을 막는다
+    - 주문 생성 409 의 data.shippingUnavailableReason 은 번역한 이유로 보여준다
+    apps/web/src/shared/services/userOrder.ts
+    apps/web/src/shared/lib/utils/error.ts (ApiErrorData 에 shippingUnavailableReason?, productItemIds?)
+    apps/web/src/entities/order/api/useOrderPreviewQuery.ts
+    apps/web/src/features/order/model/useOrderShipping.ts, useOrderItems.ts, useOrderSubmit.ts
+    apps/web/src/features/order/ui/OrderShippingSection.tsx, OrderShippingMethodTabs.tsx, OrderCvsPickupPanel.tsx
+    apps/web/src/features/order/ui/OrderAmountRows.tsx, OrderItemList.tsx, OrderBar.tsx
+    apps/web/src/views/order/ui/OrderPage.tsx
+[ ] 주문상세 금액: 같은 OrderAmountRows. shippingBoxCount 가 null 이면 박스 수를 숨긴다
+[ ] 무료배송 안내: freeShippingThreshold 가 0 이면 숨는 지금 조건을 유지한다. 1150 을 화면에 직접 쓰지 않는다
+
+## 4. 하지 말 것
+
+- 출고 정보만 저장할 때 variantList 를 넣지 않는다. SKU 가 새로 만들어져 고객 장바구니가 끊긴다.
+- 빈 입력 칸을 0 이나 "" 로 보내지 않는다. null 로 보낸다. 출고 최소일은 0 도 유효해서
+  빈 칸이 0 으로 가면 오류 없이 저장된다. 초기값도 0 을 빈 칸으로 바꾸지 않게 ?? "" 로 넣는다.
+- 400 응답의 message 를 그대로 렌더하지 않는다. 범위·형식 오류는 객체 배열이다. 문자열일 때만 보여준다.
+- 비회원 장바구니를 새로 만들지 않는다. /guest/cart 는 심사용 임시 API 이고 지금 화면도 없다.
+- 새 번역 문구를 messages/*.json 에만 넣지 않는다. pnpm dev 가 구글 시트 내용으로 덮어쓴다.
+  새 문구가 필요하면 시트에 추가할 키와 ko · en · zh-TW 값을 작업 결과에 적어 사람에게 알린다.
+- dispatch.label, paymentMethodLabel 을 프론트에서 다시 조립하거나 번역하지 않는다.
+- 원산지(origin)로 해외배송·대만배송을 추측하지 않는다.
+- 주문번호 형식을 정규식으로 검사하지 않는다. 옛 형식(SM-20260903-000481)이 함께 있다.
+- 배송비를 화면에서 계산하지 않는다. 무게 · 박스 · 권역 계산은 서버만 한다. 합계도 totalAmount 를 쓴다.
+  예외는 isShippingEstimated 일 때 totalAmount - domesticShippingFee 하나뿐이다.
+- 내부 원가나 통관비를 화면에 적지 않는다. 고객에게는 한국배송비 금액만 보여준다.
+- 새 요금 여부를 날짜나 환경변수로 나누지 않는다. 3절의 판단 기준만 쓴다.
+- 운영 API 배포 전에 관리자·고객 화면을 운영에 올리지 않는다. 관리자는 저장이 400 으로 막히고,
+  고객 주문목록은 items 가 없어 깨진다.
+
+## 5. 완료 조건
+
+[ ] 출고 정보가 없는 상품·옛 주문(dispatch: null)에서 화면이 깨지지 않고 빈 줄도 남지 않는다
+[ ] 상품 2종 주문은 목록에서 처음부터 2줄, 1종이면 1줄이고 펼침 버튼이 없다
+[ ] 관리자에서 출고 정보만 저장한 뒤 GET /product/v1/{id} 의 variants[].id 가 저장 전과 같다
+[ ] 최소일만 입력, 최소일 &gt; 최대일, 세 변 중 일부만 입력하면 저장 전에 화면에서 막는다
+[ ] 다시 결제한 주문은 관리자에서 시도 2건, 고객 목록에서 주문 1건이다
+[ ] ko · en · zh-TW 에서 배송 문구가 각 언어로 나온다
+[ ] 옵션을 고치지 않고 상품 수정 화면에서 저장해도 variants[].id 가 그대로다
+[ ] 새 요금이 꺼진 상태에서 장바구니 · 주문서 · 상품상세 금액과 무료배송 안내가 지금과 같다
+    (장바구니의 선택 없음 · 첫 응답 전 · 실패 표시는 제외)
+[ ] 새 요금이 켜진 상태에서 무료배송 문구가 어디에도 없고, 상품금액 + 한국배송비 + 대만 국내 배송비 - 할인 = 결제 금액
+[ ] 편의점 탭에서 매장을 고르기 전, 주소를 넣기 전에도 보이는 줄들의 합이 합계와 같다
+[ ] 외섬 全家 매장을 고르면 결제는 막히고, 다른 매장은 다시 고를 수 있다
+[ ] 켜진 상태에서 한국 출고 NT$1,200 · 1kg 상품 1개 + 편의점 = NT$2,260
+[ ] 켜진 상태에서 대만 출고 NT$1,150 상품 1개 + 편의점 = NT$1,220
+[ ] 켜진 상태에서 무게가 빈 상품은 주문서에 이유가 나오고 결제 버튼이 막힌다. "무료배송"이 보이면 안 된다
+[ ] 우체국 요금 한 칸만 고쳐 저장해도 나머지 11칸이 그대로다
+[ ] pnpm typecheck, pnpm lint 통과
+[ ] apps/web, apps/admin 에서 pnpm vitest run 통과. 바뀐 화면의 테스트와 픽스처도 함께 고친다
+    (OrderList.test.tsx 는 "외 1건"을 기대하고 있다. CI 는 테스트를 돌리지 않는다)
+
+## 6. 새 문구 (구글 시트에 넣을 초안. 사람이 확인한 뒤 등록한다)
+
+키 | ko | en | zh-TW
+korea_shipping_fee | 한국배송비 | Shipping from Korea | 韓國運費
+domestic_shipping_fee | 대만 국내 배송비 | Delivery within Taiwan | 台灣境內運費
+shipping_box_count | {count}박스 | {count} box(es) | {count} 箱
+amount_from | {amount}부터 | From {amount} | {amount} 起
+cart_shipping_estimate_note_box | 주소배송(본섬) 기준 예상 금액이에요. 받는 방법과 주소에 따라 주문서에서 확정돼요 | Estimated for home delivery on the main island. The final fee is set at checkout | 以本島宅配估算，實際運費將於結帳頁依取貨方式與地址確認
+shipping_calculating | 계산 중 | Calculating | 計算中
+shipping_reason_missing_info | 배송비를 계산할 수 없는 상품이 있어요. 고객센터로 문의해 주세요 | We can't calculate shipping for an item in your order. Please contact us | 部分商品暫時無法計算運費，請聯絡客服
+shipping_reason_over_size | 상품 크기가 이 방법의 규격을 넘어요 | An item is too large for this method | 商品尺寸超過此配送方式的限制
+shipping_reason_over_weight | 상품 무게가 이 방법의 한도를 넘어요 | An item is too heavy for this method | 商品重量超過此配送方式的限制
+shipping_reason_over_amount | NT$20,000 을 넘는 상품은 편의점으로 받을 수 없어요 | Items over NT$20,000 can't be picked up at a store | 單件超過 NT$20,000 的商品無法超商取貨
+shipping_reason_unsupported_store | 이 매장으로는 보낼 수 없어요. 다른 매장을 골라 주세요 | We can't ship to this store. Please choose another | 無法配送至此門市，請選擇其他門市</pre></section><footer>전체 스펙은 Swagger(DEV) 를 본다. 박스별 배송 추적 · 상품 단위 취소와 반품은 다음 단계 문서에서 다룬다.</footer></div>
+<script>
+(function () {
+  var lock = null;
+  function paint(k, on) {
+    document.querySelectorAll('[data-k="' + k + '"]').forEach(function (el) {
+      el.classList.toggle('lit', on);
+    });
+  }
+  document.querySelectorAll('[data-k]').forEach(function (el) {
+    var k = el.dataset.k;
+    el.addEventListener('mouseenter', function () { if (!lock) paint(k, true); });
+    el.addEventListener('mouseleave', function () { if (!lock) paint(k, false); });
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (lock === k) { paint(k, false); lock = null; return; }
+      if (lock) paint(lock, false);
+      lock = k; paint(k, true);
+    });
+  });
+  document.addEventListener('click', function () {
+    if (lock) { paint(lock, false); lock = null; }
+  });
+})();
+
+document.getElementById('copy').addEventListener('click', function () {
+  var b = this, r = document.createRange(), s = getSelection();
+  r.selectNodeContents(document.getElementById('prompt'));
+  s.removeAllRanges(); s.addRange(r);
+  b.textContent = document.execCommand('copy') ? '복사했습니다' : '선택됐습니다. Ctrl+C 로 복사하세요';
+  setTimeout(function () { b.textContent = '지시문 복사'; }, 2500);
+});
+</script>
+</body>
+</html>
