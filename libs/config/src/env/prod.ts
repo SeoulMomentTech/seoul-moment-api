@@ -66,7 +66,8 @@ const getConfig = (): ConfigImpl => ({
   LINE_PAY_API_URL: process.env.LINE_PAY_API_URL || 'https://api-pay.line.me',
   PAYMENT_CALLBACK_BASE_URL:
     process.env.PAYMENT_CALLBACK_BASE_URL || 'https://api.seoulmoment.com.tw',
-  ADMIN_BASE_URL: process.env.ADMIN_BASE_URL || '',
+  ADMIN_BASE_URL:
+    process.env.ADMIN_BASE_URL || 'https://seoul-moment-admin.netlify.app',
   STOREFRONT_BASE_URL:
     process.env.STOREFRONT_BASE_URL || 'https://seoulmoment.com.tw',
   ALLOW_LOCALHOST_RETURN_URL: false,
