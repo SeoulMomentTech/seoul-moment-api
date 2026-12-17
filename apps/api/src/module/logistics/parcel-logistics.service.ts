@@ -184,6 +184,9 @@ function toRegistration(
       logisticsId: entity.logisticsId,
       receiverStoreId: entity.receiverStoreId,
       failureMessage: entity.failureMessage,
+      lastStatusCode: entity.lastStatusCode,
+      lastStatusMessage: entity.lastStatusMessage,
+      lastStatusAt: entity.lastStatusAt,
       senderName: entity.sender.name,
       requestedAt: entity.requestedAt,
     }

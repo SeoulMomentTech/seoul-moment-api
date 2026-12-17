@@ -12,6 +12,7 @@ import {
   OrderEventType,
   OrderStatus,
   ParcelStatus,
+  CvsChain,
 } from '@app/repository/enum/order.enum';
 import {
   getParcelStage,
@@ -136,7 +137,9 @@ export class AdminCvsStoreService {
 
     if (
       order.status !== OrderStatus.PAID ||
-      toCvsChain(order.shipping.cvsLogisticsSubType) !== store.chain
+      toCvsChain(order.shipping.cvsLogisticsSubType) !== store.chain ||
+      // 외섬 매장은 7-ELEVEN 만 보낼 수 있다 (주문할 때와 같은 규칙)
+      (store.isOutsideIsland && store.chain !== CvsChain.UNIMART)
     ) {
       throw new ServiceError(
         `Order ${orderId} cannot use the store (status=${order.status}, chain=${store.chain})`,

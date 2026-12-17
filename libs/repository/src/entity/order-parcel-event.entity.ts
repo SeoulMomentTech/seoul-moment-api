@@ -6,6 +6,11 @@ import { ParcelStatus } from '../enum/order.enum';
 /** 박스 상태 이력 (append-only). admin_id 가 없으면 시스템이 남긴 기록이다 */
 @Entity('order_parcel_event')
 @Index(['parcelId'])
+@Index(
+  'uq_order_parcel_event_logistics',
+  ['logisticsOrderId', 'logisticsCode', 'occurredAt'],
+  { unique: true, where: 'logistics_order_id IS NOT NULL' },
+)
 export class OrderParcelEventEntity extends CommonEntity {
   @PrimaryGeneratedColumn('increment')
   id: number;
@@ -36,4 +41,27 @@ export class OrderParcelEventEntity extends CommonEntity {
     comment: '무엇이 어떻게 바뀌었는지',
   })
   message: string | null;
+
+  @Column('int', {
+    name: 'logistics_order_id',
+    nullable: true,
+    comment: 'ECPay 알림이면 그 접수 ID',
+  })
+  logisticsOrderId: number | null;
+
+  @Column('varchar', {
+    name: 'logistics_code',
+    length: 10,
+    nullable: true,
+    comment: 'ECPay 물류 상태 코드 원본',
+  })
+  logisticsCode: string | null;
+
+  @Column('boolean', {
+    name: 'is_applied',
+    nullable: false,
+    default: true,
+    comment: '박스 상태에 반영했는지. 늦게 온 과거 알림·모르는 코드는 false',
+  })
+  isApplied: boolean;
 }

@@ -124,4 +124,34 @@ export class LogisticsOrderEntity extends CommonEntity {
     comment: 'ECPay 로 보낸 시각',
   })
   requestedAt: Date;
+
+  @Column('varchar', {
+    name: 'last_status_code',
+    length: 10,
+    nullable: true,
+    comment: 'ECPay 가 마지막으로 알린 상태 코드',
+  })
+  lastStatusCode: string | null;
+
+  @Column('varchar', {
+    name: 'last_status_message',
+    length: 200,
+    nullable: true,
+    comment: 'ECPay 상태 원문. 조회로 알았으면 NULL',
+  })
+  lastStatusMessage: string | null;
+
+  @Column('timestamptz', {
+    name: 'last_status_at',
+    nullable: true,
+    comment: '마지막 상태가 일어난 시각. 이보다 이른 알림은 이력에만 남긴다',
+  })
+  lastStatusAt: Date | null;
+
+  @Column('timestamptz', {
+    name: 'checked_at',
+    nullable: true,
+    comment: '배치가 ECPay 에 마지막으로 조회한 시각',
+  })
+  checkedAt: Date | null;
 }

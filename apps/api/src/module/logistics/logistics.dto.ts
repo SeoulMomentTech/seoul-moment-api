@@ -118,10 +118,31 @@ export class ParcelRegistrationResponse {
   receiverStoreId: string | null;
 
   @ApiPropertyOptional({
-    description: 'ECPay 가 거절한 이유 (중국어 원문)',
+    description:
+      '접수가 거절되거나 무효가 된 이유 (중국어 원문). 무효는 기한 안에 맡기지 않았을 때(2036·7013) 등이고 다시 접수하면 된다',
     nullable: true,
   })
   failureMessage: string | null;
+
+  @ApiPropertyOptional({
+    description: 'ECPay 가 마지막으로 알린 상태 코드 원본',
+    nullable: true,
+    example: '2073',
+  })
+  lastStatusCode: string | null;
+
+  @ApiPropertyOptional({
+    description: 'ECPay 상태 원문. 알림이 아니라 조회로 알았으면 null',
+    nullable: true,
+    example: '商品配達買家取貨門市',
+  })
+  lastStatusMessage: string | null;
+
+  @ApiPropertyOptional({
+    description: '마지막 상태가 일어난 시각. 조회로 알았으면 비어 있을 수 있다',
+    nullable: true,
+  })
+  lastStatusAt: Date | null;
 
   @ApiProperty({ description: '접수 시점 발송인 이름' })
   senderName: string;

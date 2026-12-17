@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 
 import { OrderParcelEventEntity } from '../entity/order-parcel-event.entity';
 import { OrderParcelEntity } from '../entity/order-parcel.entity';
@@ -38,6 +38,10 @@ export class OrderParcelRepositoryService {
     });
   }
 
+  async exists(id: number): Promise<boolean> {
+    return this.parcelRepository.existsBy({ id });
+  }
+
   async findByOrderIds(orderIds: number[]): Promise<OrderParcelEntity[]> {
     return this.parcelRepository.find({
       where: { orderId: In(orderIds) },
@@ -46,7 +50,10 @@ export class OrderParcelRepositoryService {
     });
   }
 
-  /** 관리자 배송 접수 화면 목록. 취소 접수된 주문의 접수 전 박스는 접수할 수 없어 빼 둔다 */
+  /**
+   * 관리자 배송 접수 화면 목록. 취소 접수된 주문의 접수 전 박스는 접수할 수 없어 빼 둔다.
+   * 이미 접수한 박스는 주문이 취소·환불돼도 보여 준다 (접수를 취소해야 한다).
+   */
   async findRegistrationPage(query: {
     filter: ParcelRegistrationFilter;
     deliveryStage?: DeliveryStage;
@@ -59,16 +66,16 @@ export class OrderParcelRepositoryService {
       SELECT 1 FROM logistics_order lo
       WHERE lo.parcel_id = p.id AND lo.delete_date IS NULL AND lo.status IN (${statuses}))`;
     const conditions: Record<ParcelRegistrationFilter, string> = {
-      TO_REGISTER: `p.delivery_stage NOT IN (:...handedOver) AND o.cancellation_requested_at IS NULL AND NOT ${active(`'CREATED'`)}`,
+      TO_REGISTER: `o.status = :paid AND p.delivery_stage NOT IN (:...handedOver) AND o.cancellation_requested_at IS NULL AND NOT ${active(`'CREATED'`)}`,
       REGISTERED: `p.delivery_stage NOT IN (:...handedOver) AND ${active(`'CREATED'`)}`,
-      PROBLEM: 'p.status IN (:...problems)',
+      PROBLEM: 'o.status = :paid AND p.status IN (:...problems)',
     };
     const qb = this.parcelRepository
       .createQueryBuilder('p')
       .innerJoin(OrderEntity, 'o', 'o.id = p.order_id')
       .leftJoinAndSelect('p.items', 'i')
-      .where('o.status = :paid', { paid: OrderStatus.PAID })
-      .andWhere(conditions[query.filter], {
+      .where(conditions[query.filter], {
+        paid: OrderStatus.PAID,
         handedOver: [DeliveryStage.LOCAL_DELIVERY, DeliveryStage.DELIVERED],
         problems: PROBLEM_PARCEL_STATUSES,
       });
@@ -116,10 +123,16 @@ export class OrderParcelRepositoryService {
   }
 
   async saveEvents(
-    events: Pick<
+    events: (Pick<
       OrderParcelEventEntity,
       'parcelId' | 'status' | 'occurredAt' | 'adminId' | 'message'
-    >[],
+    > &
+      Partial<
+        Pick<
+          OrderParcelEventEntity,
+          'logisticsOrderId' | 'logisticsCode' | 'isApplied'
+        >
+      >)[],
   ) {
     return this.parcelEventRepository.insert(
       events.map((event) => ({
@@ -127,6 +140,29 @@ export class OrderParcelRepositoryService {
         message: event.message?.slice(0, EVENT_MESSAGE_MAX) ?? null,
       })),
     );
+  }
+
+  /** 이미 저장한 물류 알림인지. ECPay 는 1|OK 를 못 받으면 같은 알림을 다시 보낸다 */
+  async hasLogisticsEvent(
+    logisticsOrderId: number,
+    logisticsCode: string,
+    occurredAt: Date,
+  ): Promise<boolean> {
+    return this.parcelEventRepository.existsBy({
+      logisticsOrderId,
+      logisticsCode,
+      occurredAt,
+    });
+  }
+
+  /** 관리자가 적은 운송장은 덮지 않는다 */
+  async fillTrackingNo(id: number, trackingNo: string | null) {
+    if (trackingNo) {
+      await this.parcelRepository.update(
+        { id, trackingNo: IsNull() },
+        { trackingNo },
+      );
+    }
   }
 
   async findEvents(parcelIds: number[]): Promise<OrderParcelEventEntity[]> {

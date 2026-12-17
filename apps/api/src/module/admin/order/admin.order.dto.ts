@@ -518,7 +518,9 @@ export class GetAdminOrderDetailResponse {
       ),
       occurredAt: event.occurredAt,
       adminId: event.adminId ?? null,
-      message: event.message ?? null,
+      message: event.message || null,
+      logisticsCode: event.logisticsCode ?? null,
+      isApplied: event.isApplied,
     }));
   }
 

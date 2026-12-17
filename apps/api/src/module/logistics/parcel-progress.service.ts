@@ -70,6 +70,24 @@ export class ParcelProgressService {
     );
   }
 
+  /** 내보내면 안 되는 박스. 접수·출력·운송사 인계를 막고 화면에 '발송 금지'로 보여 준다 */
+  async findBlockedParcelIds(
+    orders: OrderEntity[],
+    parcels: OrderParcelEntity[],
+  ): Promise<number[]> {
+    const closing: number[] = [];
+
+    for (const order of orders) {
+      if (await this.isClosing(order)) {
+        closing.push(order.id);
+      }
+    }
+
+    return parcels
+      .filter((parcel) => closing.includes(parcel.orderId))
+      .map((parcel) => parcel.id);
+  }
+
   /** 주문의 배송 단계와 수령 시각을 박스에 맞춘다. 주문 수령 시각은 마지막 박스의 것이다 */
   async refreshOrderStage(adminId: number | null, order: OrderEntity) {
     const [items, parcels] = await Promise.all([

@@ -1,6 +1,5 @@
 import { ServiceErrorCode } from '@app/common/exception/dto/exception.dto';
 import { ServiceError } from '@app/common/exception/service.error';
-import { EcpayLogisticsTradeDto } from '@app/external/ecpay/ecpay-logistics.dto';
 import { ExternalEcpayLogisticsService } from '@app/external/ecpay/ecpay-logistics.service';
 import { LogisticsOrderEntity } from '@app/repository/entity/logistics-order.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
@@ -10,7 +9,7 @@ import {
   ParcelRegisterFailure,
 } from '@app/repository/enum/logistics.enum';
 import { OrderEventType } from '@app/repository/enum/order.enum';
-import { getCarrierName } from '@app/repository/helper/logistics.helper';
+import { isVoidedByCode } from '@app/repository/helper/logistics-status.helper';
 import { isHandedOver } from '@app/repository/helper/parcel-status.helper';
 import { LogisticsRepositoryService } from '@app/repository/service/logistics.repository.service';
 import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
@@ -30,6 +29,7 @@ import {
   newTradeNo,
   toSender,
 } from './admin.parcel-registration.util';
+import { LogisticsSettlementService } from '../../logistics/logistics-settlement.service';
 import { ParcelLogisticsService } from '../../logistics/parcel-logistics.service';
 import { ParcelProgressService } from '../../logistics/parcel-progress.service';
 
@@ -37,8 +37,6 @@ import { ParcelProgressService } from '../../logistics/parcel-progress.service';
 const PENDING_MS = 3 * 60_000;
 /** ECPay 가 잦은 호출을 403 으로 30분 막는다 */
 const CONCURRENCY = 5;
-/** 취소된 C2C 접수의 상태 코드 */
-const CANCELED_CODE = '9999';
 
 interface PreparedRegistration {
   row: LogisticsOrderEntity;
@@ -59,6 +57,7 @@ export class AdminParcelRegistrationService {
     private readonly orderRepositoryService: OrderRepositoryService,
     private readonly parcelLogisticsService: ParcelLogisticsService,
     private readonly parcelProgressService: ParcelProgressService,
+    private readonly settlementService: LogisticsSettlementService,
     private readonly ecpayLogisticsService: ExternalEcpayLogisticsService,
   ) {}
 
@@ -88,11 +87,15 @@ export class AdminParcelRegistrationService {
     const result = { parcelId, trackingNo: null, failure: null, message: null };
 
     try {
-      const trackingNo = (await this.resolvePending(parcelId))
-        ? await this.findTrackingNo(parcelId)
-        : await this.send(await this.prepare(adminId, parcelId, channel));
+      if (!(await this.resolvePending(parcelId))) {
+        await this.send(await this.prepare(adminId, parcelId, channel));
+      }
 
-      return { ...result, isSuccess: true, trackingNo };
+      return {
+        ...result,
+        isSuccess: true,
+        trackingNo: await this.findTrackingNo(parcelId),
+      };
     } catch (error) {
       if (error instanceof RegisterFailure) {
         return {
@@ -130,10 +133,7 @@ export class AdminParcelRegistrationService {
       throw new RegisterFailure(ParcelRegisterFailure.RESULT_UNKNOWN);
     }
 
-    const outcome = await this.ecpayLogisticsService.query(
-      active.channel,
-      active.merchantTradeNo,
-    );
+    const outcome = await this.settlementService.resolve(active);
 
     if (outcome.kind === 'unknown') {
       throw new RegisterFailure(
@@ -142,15 +142,7 @@ export class AdminParcelRegistrationService {
       );
     }
 
-    if (outcome.kind === 'rejected') {
-      await this.saveFailed(active, outcome.message);
-
-      return false;
-    }
-
-    await this.complete(active, outcome.trade);
-
-    return true;
+    return outcome.kind === 'ok';
   }
 
   private async findTrackingNo(parcelId: number): Promise<string | null> {
@@ -241,21 +233,23 @@ export class AdminParcelRegistrationService {
     return detail;
   }
 
-  private async send({
-    row,
-    fields,
-  }: PreparedRegistration): Promise<string | null> {
-    const outcome = await this.ecpayLogisticsService.create(
+  private async send({ row, fields }: PreparedRegistration): Promise<void> {
+    const created = await this.ecpayLogisticsService.create(
       row.channel,
       fields,
     );
 
-    if (outcome.kind === 'ok') {
-      return this.complete(row, outcome.trade);
+    if (created.kind === 'rejected') {
+      await this.settlementService.saveFailed(row, created.message);
     }
 
-    if (outcome.kind === 'rejected') {
-      await this.saveFailed(row, outcome.message);
+    const outcome =
+      created.kind === 'ok'
+        ? await this.settlementService.settle(row, created.trade)
+        : created;
+
+    if (outcome.kind === 'ok') {
+      return;
     }
 
     throw new RegisterFailure(
@@ -263,74 +257,6 @@ export class AdminParcelRegistrationService {
         ? ParcelRegisterFailure.REJECTED
         : ParcelRegisterFailure.RESULT_UNKNOWN,
       outcome.message,
-    );
-  }
-
-  private async saveFailed(
-    row: LogisticsOrderEntity,
-    failureMessage: string,
-  ): Promise<void> {
-    await this.logisticsRepositoryService.updateFrom(
-      row.id,
-      LogisticsOrderStatus.REQUESTED,
-      { status: LogisticsOrderStatus.FAILED, failureMessage },
-    );
-  }
-
-  /** 편의점 B2C 의 배송번호는 접수 응답에 없고 조회로만 온다. 못 받으면 배치가 채운다 */
-  private async complete(
-    row: LogisticsOrderEntity,
-    trade: EcpayLogisticsTradeDto,
-  ): Promise<string | null> {
-    let trackingNo = trade.getTrackingNo();
-
-    if (!trackingNo) {
-      const outcome = await this.ecpayLogisticsService.query(
-        row.channel,
-        row.merchantTradeNo,
-      );
-
-      trackingNo = outcome.kind === 'ok' ? outcome.trade.getTrackingNo() : null;
-    }
-
-    await this.saveCreated(row, trade, trackingNo);
-
-    return trackingNo;
-  }
-
-  @Transactional()
-  async saveCreated(
-    { id, parcelId, channel, adminId, merchantTradeNo }: LogisticsOrderEntity,
-    trade: EcpayLogisticsTradeDto,
-    trackingNo: string | null,
-  ): Promise<void> {
-    const {
-      parcels: [parcel],
-    } = await this.parcelProgressService.lock([parcelId]);
-    const isSaved = await this.logisticsRepositoryService.updateFrom(
-      id,
-      LogisticsOrderStatus.REQUESTED,
-      {
-        status: LogisticsOrderStatus.CREATED,
-        logisticsId: trade.logisticsId,
-        cvsPaymentNo: trade.cvsPaymentNo,
-        cvsValidationNo: trade.cvsValidationNo,
-      },
-    );
-
-    if (!isSaved) {
-      return;
-    }
-
-    await this.orderParcelRepositoryService.update(parcelId, {
-      carrier: getCarrierName(channel),
-      trackingNo,
-    });
-    await this.saveEvent(
-      adminId,
-      parcel.orderId,
-      OrderEventType.PARCEL_REGISTERED,
-      `#${parcelId} ${channel} ${merchantTradeNo} / ${trackingNo ?? '-'}`,
     );
   }
 
@@ -354,6 +280,8 @@ export class AdminParcelRegistrationService {
       );
     }
 
+    await this.assertNotBlocked(parcelIds);
+
     return Object.values(LogisticsChannel).flatMap((channel) => {
       const rows = parcelIds
         .map((id) => created.find((x) => x.parcelId === id))
@@ -367,6 +295,27 @@ export class AdminParcelRegistrationService {
           }
         : [];
     });
+  }
+
+  /** 취소·환불 중인 주문의 운송장이 나가지 않게 한다 */
+  private async assertNotBlocked(parcelIds: number[]): Promise<void> {
+    const parcels =
+      await this.orderParcelRepositoryService.findByIds(parcelIds);
+    const orders = await this.orderRepositoryService.findWithItemsByIds([
+      ...new Set(parcels.map((parcel) => parcel.orderId)),
+    ]);
+    const blocked = await this.parcelProgressService.findBlockedParcelIds(
+      orders,
+      parcels,
+    );
+
+    if (blocked.length > 0) {
+      throw new ServiceError(
+        `Parcels must not be shipped (order canceled or being canceled): ${blocked.join(', ')}`,
+        ServiceErrorCode.CONFLICT,
+        { parcelIds: blocked },
+      );
+    }
   }
 
   private buildPrintForm(
@@ -473,13 +422,16 @@ export class AdminParcelRegistrationService {
       return;
     }
 
-    // 지난번 취소의 응답만 못 받았을 수 있다
+    // 지난번 취소의 응답만 못 받았거나, 기한이 지나 이미 무효일 수 있다
     const state = await this.ecpayLogisticsService.query(
       active.channel,
       active.merchantTradeNo,
     );
 
-    if (state.kind !== 'ok' || state.trade.statusCode !== CANCELED_CODE) {
+    if (
+      state.kind !== 'ok' ||
+      !isVoidedByCode(active.channel, state.trade.statusCode)
+    ) {
       throw new ServiceError(
         `ECPay did not cancel parcel ${active.parcelId}: ${outcome.message}`,
         ServiceErrorCode.CONFLICT,
@@ -495,6 +447,18 @@ export class AdminParcelRegistrationService {
     const {
       parcels: [parcel],
     } = await this.parcelProgressService.lock([parcelId]);
+
+    // ECPay 에서 이미 취소한 접수는 무효라 그대로 닫는다. 나머지는 그사이 넘겼으면 멈춘다
+    if (
+      channel !== LogisticsChannel.UNIMARTC2C &&
+      isHandedOver(parcel.deliveryStage)
+    ) {
+      throw new ServiceError(
+        `Parcel ${parcelId} was already handed over to the carrier`,
+        ServiceErrorCode.CONFLICT,
+      );
+    }
+
     const isSaved = await this.logisticsRepositoryService.updateFrom(
       id,
       LogisticsOrderStatus.CREATED,

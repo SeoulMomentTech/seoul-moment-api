@@ -85,7 +85,6 @@ export function buildCreateFields(
     LogisticsType: isPost ? 'HOME' : 'CVS',
     LogisticsSubType: draft.channel,
     GoodsAmount: String(draft.goodsAmount),
-    IsCollection: 'N',
     GoodsName: toGoodsName(firstItem?.productNameSnapshot),
     SenderName: draft.sender.name,
     SenderCellPhone: draft.sender.cellphone,
@@ -98,7 +97,7 @@ export function buildCreateFields(
           SenderAddress: draft.sender.address,
           ...toAddress(order.shipping),
         }
-      : { ReceiverStoreID: order.shipping.cvsStoreId }),
+      : { ReceiverStoreID: order.shipping.cvsStoreId, IsCollection: 'N' }),
   };
 }
 

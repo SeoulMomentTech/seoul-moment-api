@@ -18,6 +18,7 @@ import {
 import { minutesAgo, sleep } from './payment.util';
 import { InvoiceAdjustService } from '../invoice/invoice-adjust.service';
 import { InvoiceIssueService } from '../invoice/invoice-issue.service';
+import { LogisticsBatchService } from '../logistics/logistics-batch.service';
 
 /**
  * 결과 통지가 오지 않는 시도를 정리한다. 스케줄러가 부르고, 테스트는 직접 부른다.
@@ -35,6 +36,7 @@ export class PaymentBatchService {
     private readonly linePayPaymentService: LinePayPaymentService,
     private readonly invoiceIssueService: InvoiceIssueService,
     private readonly invoiceAdjustService: InvoiceAdjustService,
+    private readonly logisticsBatchService: LogisticsBatchService,
   ) {}
 
   async runAll(now: Date = new Date()) {
@@ -45,6 +47,7 @@ export class PaymentBatchService {
     await this.cancelStaleOrders();
     await this.invoiceIssueService.retryPending();
     await this.invoiceAdjustService.retryPending();
+    await this.logisticsBatchService.reconcile(now);
   }
 
   /**

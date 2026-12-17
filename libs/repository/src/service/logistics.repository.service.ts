@@ -4,7 +4,9 @@ import { In, Repository } from 'typeorm';
 
 import { LogisticsOrderEntity } from '../entity/logistics-order.entity';
 import { LogisticsSettingEntity } from '../entity/logistics-setting.entity';
-import { LogisticsOrderStatus } from '../enum/logistics.enum';
+import { OrderParcelEntity } from '../entity/order-parcel.entity';
+import { LogisticsChannel, LogisticsOrderStatus } from '../enum/logistics.enum';
+import { ParcelStatus } from '../enum/order.enum';
 
 const SETTING_ID = 1;
 
@@ -45,6 +47,62 @@ export class LogisticsRepositoryService {
     return this.logisticsOrderRepository.save(
       this.logisticsOrderRepository.create(fields),
     );
+  }
+
+  async findById(id: number): Promise<LogisticsOrderEntity | null> {
+    return this.logisticsOrderRepository.findOneBy({ id });
+  }
+
+  async findByMerchantTradeNo(
+    merchantTradeNo: string,
+  ): Promise<LogisticsOrderEntity | null> {
+    return this.logisticsOrderRepository.findOneBy({ merchantTradeNo });
+  }
+
+  async update(
+    id: number,
+    fields: Partial<Omit<LogisticsOrderEntity, 'id'>>,
+  ): Promise<void> {
+    await this.logisticsOrderRepository.update({ id }, fields);
+  }
+
+  /**
+   * ECPay 에 물어볼 접수. 결과를 모르는 접수는 1시간마다, 배송 중인 박스는 8시간 동안 소식이 없으면,
+   * 편의점 B2C 인데 배송번호를 아직 못 받았으면 30분마다 본다. 끝난 박스와 60일 지난 접수는 보지 않는다.
+   */
+  async findToCheck(now: Date, take: number): Promise<LogisticsOrderEntity[]> {
+    return this.logisticsOrderRepository
+      .createQueryBuilder('lo')
+      .innerJoin(OrderParcelEntity, 'p', 'p.id = lo.parcel_id')
+      .where(`lo.requested_at > :now::timestamptz - INTERVAL '60 days'`)
+      .andWhere(
+        `((lo.status = :requested
+            AND lo.requested_at < :now::timestamptz - INTERVAL '3 minutes'
+            AND (lo.checked_at IS NULL OR lo.checked_at < :now::timestamptz - INTERVAL '1 hour'))
+          OR (lo.status = :created AND p.status NOT IN (:...finished)
+            AND GREATEST(lo.checked_at, lo.last_status_at, lo.requested_at)
+                < :now::timestamptz - INTERVAL '8 hours')
+          OR (lo.status = :created AND p.tracking_no IS NULL
+            AND lo.channel IN (:...b2c)
+            AND lo.requested_at > :now::timestamptz - INTERVAL '3 days'
+            AND GREATEST(lo.checked_at, lo.requested_at)
+                < :now::timestamptz - INTERVAL '30 minutes'))`,
+        {
+          requested: LogisticsOrderStatus.REQUESTED,
+          created: LogisticsOrderStatus.CREATED,
+          finished: [
+            ParcelStatus.DELIVERED,
+            ParcelStatus.RETURN_COMPLETED,
+            ParcelStatus.PACKAGE_LOST,
+          ],
+          b2c: [LogisticsChannel.UNIMART, LogisticsChannel.FAMI],
+        },
+      )
+      .setParameter('now', now.toISOString())
+      .orderBy('lo.checked_at', 'ASC', 'NULLS FIRST')
+      .addOrderBy('lo.id', 'ASC')
+      .limit(take)
+      .getMany();
   }
 
   async findActiveByParcelIds(

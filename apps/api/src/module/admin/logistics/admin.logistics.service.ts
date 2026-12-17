@@ -14,6 +14,7 @@ import {
   PatchAdminLogisticsSettingRequest,
 } from './admin.logistics.dto';
 import { ParcelLogisticsService } from '../../logistics/parcel-logistics.service';
+import { ParcelProgressService } from '../../logistics/parcel-progress.service';
 
 @Injectable()
 export class AdminLogisticsService {
@@ -22,6 +23,7 @@ export class AdminLogisticsService {
     private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
     private readonly orderRepositoryService: OrderRepositoryService,
     private readonly parcelLogisticsService: ParcelLogisticsService,
+    private readonly parcelProgressService: ParcelProgressService,
   ) {}
 
   async getSetting(): Promise<GetAdminLogisticsSettingResponse> {
@@ -61,6 +63,10 @@ export class AdminLogisticsService {
       orders,
       parcels,
     );
+    const blocked = await this.parcelProgressService.findBlockedParcelIds(
+      orders,
+      parcels,
+    );
 
     return [
       logistics.map((info) => {
@@ -69,7 +75,7 @@ export class AdminLogisticsService {
         return GetAdminLogisticsParcelResponse.fromParcel(
           parcel,
           orders.find((order) => order.id === parcel.orderId),
-          info,
+          { ...info, isShippingBlocked: blocked.includes(info.parcelId) },
           language,
         );
       }),

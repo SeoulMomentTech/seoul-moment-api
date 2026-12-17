@@ -146,4 +146,18 @@ export class GetAdminOrderParcelEventResponse {
     example: 'PREPARING → SHIPPED · 창구 접수',
   })
   message: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'ECPay 상태 코드 원본. 있으면 물류사가 알린 이력이고 message 는 중국어 원문이다',
+    nullable: true,
+    example: '2073',
+  })
+  logisticsCode: string | null;
+
+  @ApiProperty({
+    description:
+      '박스 상태에 반영했는지. false 면 늦게 온 과거 알림이거나 상태표에 없는 코드라 기록만 한 것이다',
+  })
+  isApplied: boolean;
 }

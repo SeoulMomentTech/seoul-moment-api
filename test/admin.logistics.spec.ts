@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
 
+import { AdminApi, SENDER, createAdminApi } from './setup/admin-order.helper';
 import { clearTokenCache, getAdminToken } from './setup/auth.helper';
 import { getDataSource, truncateTables } from './setup/db.helper';
 import {
@@ -15,30 +16,31 @@ import {
   HOME_SHIPPING,
   ORDER_TABLES,
   SeedOrder,
-  seedPaidOrder,
 } from './setup/order.helper';
 import { closeTestApp, getTestApp } from './setup/test-app';
 import { CvsStoreService } from '../apps/api/src/module/logistics/cvs-store.service';
 
 const BASE = '/admin/logistics';
 const QUERY = '/Helper/QueryLogisticsTradeInfo/V5';
-const SENDER = {
-  senderName: '王小明',
-  senderCellphone: '0987654321',
-  senderZipCode: '106',
-  senderAddress: '台北市大安區忠孝東路四段1號',
-};
 
 describe('관리자 배송 접수 (e2e)', () => {
   let app: INestApplication;
   let dataSource: DataSource;
-  let adminToken: string;
+  let send: AdminApi['send'];
+  let setting: AdminApi['setting'];
+  let parcelOf: AdminApi['parcelOf'];
+  let register: AdminApi['register'];
+  let setStatus: AdminApi['setStatus'];
+  let detail: AdminApi['detail'];
 
   beforeAll(async () => {
     app = await getTestApp();
     dataSource = getDataSource(app);
     clearTokenCache();
-    adminToken = await getAdminToken(app);
+    ({ send, setting, parcelOf, register, setStatus, detail } = createAdminApi(
+      app,
+      await getAdminToken(app),
+    ));
   }, 60_000);
 
   afterEach(async () => {
@@ -49,52 +51,6 @@ describe('관리자 배송 접수 (e2e)', () => {
   afterAll(async () => {
     await closeTestApp();
   });
-
-  function send(
-    method: 'get' | 'post' | 'patch' | 'delete',
-    path: string,
-    body?: object,
-  ) {
-    const req = request(app.getHttpServer())
-      [method](path)
-      .set('Authorization', `Bearer ${adminToken}`);
-
-    return body ? req.send(body) : req;
-  }
-
-  function setting(body: object) {
-    return send('patch', `${BASE}/setting`, body).expect(204);
-  }
-
-  async function parcelOf(
-    options: SeedOrder = {},
-  ): Promise<{ orderId: number; parcelId: number }> {
-    const { order, items } = await seedPaidOrder(dataSource, options);
-    const res = await send('post', `/admin/order/${order.id}/parcel`, {
-      items: items.map((x) => ({ orderItemId: x.id, quantity: x.quantity })),
-    }).expect(201);
-
-    return { orderId: order.id, parcelId: res.body.data.parcelId };
-  }
-
-  async function register(parcelId: number, channel = 'UNIMARTC2C') {
-    const res = await send('post', `${BASE}/parcel/register`, {
-      parcels: [{ parcelId, channel }],
-    }).expect(200);
-
-    return res.body.data.list[0];
-  }
-
-  function setStatus(parcelId: number, status: string) {
-    return send('post', '/admin/order/parcel/status', {
-      parcelIds: [parcelId],
-      status,
-    }).expect(204);
-  }
-
-  async function detail(orderId: number) {
-    return (await send('get', `/admin/order/${orderId}`).expect(200)).body.data;
-  }
 
   function rows(parcelId: number) {
     return dataSource
@@ -341,6 +297,39 @@ describe('관리자 배송 접수 (e2e)', () => {
       expect(saved[0].merchantTradeNo).not.toBe(saved[1].merchantTradeNo);
     });
 
+    it.each([
+      ['0|系統忙碌中', 'RESULT_UNKNOWN', ['REQUESTED']],
+      ['4444', null, ['FAILED', 'CREATED']],
+    ])(
+      '조회가 %s 이면 접수된 것도, 없는 것도 아니다',
+      async (reply, failure, statuses) => {
+        // Given
+        await setting(SENDER);
+        mockEcpayLogistics(app, {
+          '/Express/Create': () => new Error('timeout'),
+        });
+        const { parcelId } = await parcelOf();
+
+        await register(parcelId);
+        await dataSource.query(
+          `UPDATE logistics_order SET requested_at = NOW() - interval '4 minutes'`,
+        );
+
+        // When
+        mockEcpayLogistics(app, {
+          [QUERY]: (sent) =>
+            reply === '4444'
+              ? queryReply(sent, { LogisticsStatus: reply })
+              : reply,
+          '/Express/Create': createdReply,
+        });
+
+        // Then - 접수 실패(4444)만 새로 접수한다
+        expect((await register(parcelId)).failure).toBe(failure);
+        expect((await rows(parcelId)).map((x) => x.status)).toEqual(statuses);
+      },
+    );
+
     it('서명이 틀린 응답은 성공으로 보지 않는다', async () => {
       // Given
       await setting(SENDER);
@@ -582,6 +571,31 @@ describe('관리자 배송 접수 (e2e)', () => {
       await setStatus(seven.parcelId, 'SHIPPED');
       await setStatus(seven.parcelId, 'PICKUP_EXPIRED');
       expect((await list('PROBLEM')).list).toHaveLength(1);
+    });
+
+    it('취소 접수된 주문의 운송장은 출력할 수 없고, 발송 금지로 목록에 남는다', async () => {
+      // Given
+      await setting(SENDER);
+      mockEcpayLogistics(app, { '/Express/Create': createdReply });
+      const { orderId, parcelId } = await parcelOf();
+
+      await register(parcelId);
+      await dataSource.query(
+        `UPDATE "order" SET status = 'CANCELED' WHERE id = $1`,
+        [orderId],
+      );
+
+      // When
+      const print = await send('post', `${BASE}/parcel/print`, {
+        parcelIds: [parcelId],
+      }).expect(409);
+
+      // Then
+      expect(print.body.data).toEqual({ parcelIds: [parcelId] });
+      expect((await list('REGISTERED')).list).toEqual([
+        expect.objectContaining({ parcelId, isShippingBlocked: true }),
+      ]);
+      expect((await list('TO_REGISTER')).total).toBe(0);
     });
 
     it('취소하면 운송장이 지워지고 다시 접수할 수 있다', async () => {

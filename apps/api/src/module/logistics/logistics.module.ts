@@ -4,6 +4,10 @@ import { RepositoryModule } from '@app/repository/repository.module';
 import { Module } from '@nestjs/common';
 
 import { CvsStoreService } from './cvs-store.service';
+import { LogisticsBatchService } from './logistics-batch.service';
+import { LogisticsSettlementService } from './logistics-settlement.service';
+import { LogisticsStatusService } from './logistics-status.service';
+import { LogisticsCallbackController } from './logistics.callback.controller';
 import { LogisticsController } from './logistics.controller';
 import { ParcelLogisticsService } from './parcel-logistics.service';
 import { ParcelProgressService } from './parcel-progress.service';
@@ -14,8 +18,21 @@ import { ParcelProgressService } from './parcel-progress.service';
  */
 @Module({
   imports: [CacheModule, RepositoryModule, ExternalEcpayModule],
-  controllers: [LogisticsController],
-  providers: [CvsStoreService, ParcelProgressService, ParcelLogisticsService],
-  exports: [CvsStoreService, ParcelProgressService, ParcelLogisticsService],
+  controllers: [LogisticsController, LogisticsCallbackController],
+  providers: [
+    CvsStoreService,
+    ParcelProgressService,
+    ParcelLogisticsService,
+    LogisticsSettlementService,
+    LogisticsStatusService,
+    LogisticsBatchService,
+  ],
+  exports: [
+    CvsStoreService,
+    ParcelProgressService,
+    ParcelLogisticsService,
+    LogisticsSettlementService,
+    LogisticsBatchService,
+  ],
 })
 export class LogisticsModule {}

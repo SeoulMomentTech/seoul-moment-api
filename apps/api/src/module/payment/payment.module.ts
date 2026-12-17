@@ -20,6 +20,7 @@ import { PaymentController } from './payment.controller';
 import { PaymentScheduler } from './payment.scheduler';
 import { StockReservationService } from './stock-reservation.service';
 import { InvoiceModule } from '../invoice/invoice.module';
+import { LogisticsModule } from '../logistics/logistics.module';
 
 /**
  * 결제 (ECPay 통합결제 · LINE Pay). 결제 시작 API 는 회원 가드가 필요해서
@@ -35,6 +36,7 @@ import { InvoiceModule } from '../invoice/invoice.module';
     ExternalGoogleModule,
     ExternalLineModule,
     InvoiceModule,
+    LogisticsModule,
     ScheduleModule.forRoot(),
   ],
   controllers: [
