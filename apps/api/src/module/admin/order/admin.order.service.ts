@@ -1,6 +1,7 @@
 import { DatabaseSort } from '@app/common/enum/global.enum';
 import { ServiceErrorCode } from '@app/common/exception/dto/exception.dto';
 import { ServiceError } from '@app/common/exception/service.error';
+import { OrderParcelEntity } from '@app/repository/entity/order-parcel.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { LanguageCode } from '@app/repository/enum/language.enum';
 import {
@@ -10,7 +11,13 @@ import {
   OrderStatus,
 } from '@app/repository/enum/order.enum';
 import { getTimerState } from '@app/repository/helper/order-status.helper';
+import {
+  getOrderStageFromParcels,
+  getParcelsDeliveredAt,
+  hasUnassigned,
+} from '@app/repository/helper/parcel-status.helper';
 import { getOpenRefund } from '@app/repository/helper/refund.helper';
+import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { PaymentRepositoryService } from '@app/repository/service/payment.repository.service';
 import { RefundRepositoryService } from '@app/repository/service/refund.repository.service';
@@ -39,6 +46,7 @@ export class AdminOrderService {
     private readonly paymentRepositoryService: PaymentRepositoryService,
     private readonly shipmentRepositoryService: ShipmentRepositoryService,
     private readonly refundRepositoryService: RefundRepositoryService,
+    private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
   ) {}
 
   async getSummary(): Promise<GetAdminOrderSummaryResponse> {
@@ -111,19 +119,23 @@ export class AdminOrderService {
       );
     }
 
-    const [payments, shipments, events, refunds] = await Promise.all([
+    const [payments, shipments, events, refunds, parcels] = await Promise.all([
       this.paymentRepositoryService.findByOrderIds([order.id]),
       this.shipmentRepositoryService.findByOrderId(order.id),
       this.orderRepositoryService.findEventsByOrderId(order.id),
       this.refundRepositoryService.findAllByOrderId(order.id),
+      this.orderParcelRepositoryService.findByOrderIds([order.id]),
     ]);
+    const parcelEvents = await this.orderParcelRepositoryService.findEvents(
+      parcels.map((parcel) => parcel.id),
+    );
 
     return GetAdminOrderDetailResponse.from(
       order,
       payments,
       new Date(),
       language,
-      { shipments, events, refunds },
+      { shipments, events, refunds, parcels, parcelEvents },
     );
   }
 
@@ -214,7 +226,52 @@ export class AdminOrderService {
   ): Promise<void> {
     const deliveredAt = this.resolveDeliveredAt(dto);
     const ids = [...new Set(dto.orderIds)];
-    const orders = await this.orderRepositoryService.findByIds(ids);
+    const paid = await this.lockPaidOrders(ids);
+    const parcels = await this.assertFollowsParcels(ids, dto);
+
+    // 같은 단계로 다시 누른 주문은 건드리지 않는다 (수령 시각을 덮지 않게)
+    const changed = paid.filter(
+      (order) => order.deliveryStage !== dto.deliveryStage || dto.deliveredAt,
+    );
+
+    if (changed.length === 0) {
+      return;
+    }
+
+    const receivedAt = (order: OrderEntity) => {
+      const own = parcels.filter((parcel) => parcel.orderId === order.id);
+
+      return deliveredAt && own.length > 0
+        ? getParcelsDeliveredAt(own)
+        : deliveredAt;
+    };
+
+    for (const order of changed) {
+      await this.orderRepositoryService.updateDeliveryStage(
+        [order.id],
+        dto.deliveryStage,
+        receivedAt(order),
+      );
+    }
+
+    await this.orderRepositoryService.saveEvents(
+      changed.map((order) => ({
+        orderId: order.id,
+        type: OrderEventType.DELIVERY_STAGE_CHANGED,
+        adminId,
+        userId: null,
+        message: this.describeStageChange(
+          order,
+          dto.deliveryStage,
+          receivedAt(order),
+        ),
+      })),
+    );
+  }
+
+  /** 하나라도 없거나 결제 완료가 아니면 전부 막는다 */
+  private async lockPaidOrders(ids: number[]): Promise<OrderEntity[]> {
+    const orders = await this.orderRepositoryService.findByIdsForUpdate(ids);
     const paid = orders.filter((order) => order.status === OrderStatus.PAID);
 
     if (paid.length !== ids.length) {
@@ -226,33 +283,46 @@ export class AdminOrderService {
       );
     }
 
-    // 같은 단계로 다시 누른 주문은 건드리지 않는다 (수령 시각을 덮지 않게)
-    const changed = paid.filter(
-      (order) => order.deliveryStage !== dto.deliveryStage || dto.deliveredAt,
-    );
+    return paid;
+  }
 
-    if (changed.length === 0) {
-      return;
+  /**
+   * 상품을 모두 담은 주문의 단계는 박스가 정한다. 담지 않은 상품이 남았으면(품절로 부분 환불한
+   * 상품 등) 직접 바꿀 수 있지만, 박스로 다시 계산해도 같은 값인 단계까지만이다.
+   * 수령 시각은 박스의 것을 쓰므로 같이 보내면 막는다.
+   */
+  private async assertFollowsParcels(
+    orderIds: number[],
+    dto: PostAdminOrderDeliveryStageRequest,
+  ): Promise<OrderParcelEntity[]> {
+    const stage = dto.deliveryStage;
+    const parcels =
+      await this.orderParcelRepositoryService.findByOrderIds(orderIds);
+    const blocked: number[] = [];
+
+    for (const orderId of new Set(parcels.map((parcel) => parcel.orderId))) {
+      const items =
+        await this.orderRepositoryService.findItemsByOrderId(orderId);
+      const own = parcels.filter((parcel) => parcel.orderId === orderId);
+
+      if (
+        dto.deliveredAt ||
+        !hasUnassigned(items, own) ||
+        getOrderStageFromParcels(stage, items, own) !== stage
+      ) {
+        blocked.push(orderId);
+      }
     }
 
-    await this.orderRepositoryService.updateDeliveryStage(
-      changed.map((order) => order.id),
-      dto.deliveryStage,
-      deliveredAt,
-    );
-    await this.orderRepositoryService.saveEvents(
-      changed.map((order) => ({
-        orderId: order.id,
-        type: OrderEventType.DELIVERY_STAGE_CHANGED,
-        adminId,
-        userId: null,
-        message: this.describeStageChange(
-          order,
-          dto.deliveryStage,
-          deliveredAt,
-        ),
-      })),
-    );
+    if (blocked.length > 0) {
+      throw new ServiceError(
+        `Delivery stage follows the parcels. Change the parcel status instead: ${blocked.join(', ')}`,
+        ServiceErrorCode.CONFLICT,
+        { orderIds: blocked },
+      );
+    }
+
+    return parcels;
   }
 
   /** 수령 시각은 법정 기간의 기준이라, 덮거나 지울 때 이전 값을 이력에 남긴다 */

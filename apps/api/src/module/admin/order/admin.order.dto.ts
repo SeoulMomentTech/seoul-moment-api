@@ -1,4 +1,6 @@
 import { OrderEventEntity } from '@app/repository/entity/order-event.entity';
+import { OrderParcelEventEntity } from '@app/repository/entity/order-parcel-event.entity';
+import { OrderParcelEntity } from '@app/repository/entity/order-parcel.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { PaymentEntity } from '@app/repository/entity/payment.entity';
 import { RefundEntity } from '@app/repository/entity/refund.entity';
@@ -21,6 +23,7 @@ import {
   getTimerState,
   getTimerStateLabel,
 } from '@app/repository/helper/order-status.helper';
+import { getParcelStatusLabel } from '@app/repository/helper/parcel-status.helper';
 import {
   getOpenRefund,
   getRefundedAmount,
@@ -46,6 +49,7 @@ import {
 import { GetAdminPaymentAttemptResponse } from '../../payment/payment.dto';
 import { GetUserOrderResponse } from '../../user/order/user.order.dto';
 import { ListFilterDto } from '../admin.dto';
+import { GetAdminOrderParcelEventResponse } from './admin.parcel.dto';
 import {
   GetAdminInvoiceAdjustmentResponse,
   GetAdminRefundResponse,
@@ -275,6 +279,13 @@ export class GetAdminOrderDeliveryResponse {
     type: [GetAdminShipmentInfoResponse],
   })
   shipments: GetAdminShipmentInfoResponse[];
+
+  @ApiProperty({
+    description:
+      '박스 상태 이력 (최신순). 박스 목록은 order.parcels 에 있고 parcelId 로 잇는다',
+    type: [GetAdminOrderParcelEventResponse],
+  })
+  parcelEvents: GetAdminOrderParcelEventResponse[];
 }
 
 export class GetAdminOrderCancellationResponse {
@@ -405,37 +416,39 @@ export class GetAdminOrderDetailResponse {
       shipments?: ShipmentEntity[];
       events?: OrderEventEntity[];
       refunds?: RefundEntity[];
+      parcels?: OrderParcelEntity[];
+      parcelEvents?: OrderParcelEventEntity[];
     } = {},
   ) {
-    const { shipments = [], events = [], refunds = [] } = extra;
+    const { shipments = [], events = [], refunds = [], parcels = [] } = extra;
     const payment = payments[payments.length - 1] ?? null;
 
     return plainToInstance(this, {
       payments: payments.map((attempt) =>
         GetAdminPaymentAttemptResponse.toAttempt(attempt),
       ),
-      delivery: this.toDelivery(order, shipments, language),
+      delivery: {
+        ...this.toDelivery(order, shipments, language),
+        parcelEvents: this.toParcelEvents(
+          order,
+          extra.parcelEvents ?? [],
+          language,
+        ),
+      },
       cancellation: this.toCancellation(order),
       ...this.toRefunds(order, refunds),
       invoiceAdjustment: order.invoice
         ? GetAdminInvoiceAdjustmentResponse.toPlain(order.invoice)
         : null,
-      events: events.map((event) => ({
-        eventId: event.id,
-        type: event.type,
-        adminId: event.adminId ?? null,
-        userId: event.userId ?? null,
-        message: event.message ?? null,
-        createdAt: event.createDate,
-      })),
-      order: GetUserOrderResponse.from(order, payment, language, refunds),
-      purchase: {
-        purchaseStatus: order.purchaseStatus,
-        supplierOrderedAt: order.supplierOrderedAt ?? null,
-        supplierOrderNo: order.supplierOrderNo ?? null,
-        purchaseOverrideReason: order.purchaseOverrideReason ?? null,
-        purchasedByAdminId: order.purchasedByAdminId ?? null,
-      },
+      events: this.toEvents(events),
+      order: GetUserOrderResponse.from(
+        order,
+        payment,
+        language,
+        refunds,
+        parcels,
+      ),
+      purchase: this.toPurchase(order),
       timer: GetAdminOrderListItemResponse.from(order, now, language),
     });
   }
@@ -456,6 +469,47 @@ export class GetAdminOrderDetailResponse {
         GetAdminShipmentInfoResponse.toInfo(shipment),
       ),
     };
+  }
+
+  private static toPurchase(order: OrderEntity) {
+    return {
+      purchaseStatus: order.purchaseStatus,
+      supplierOrderedAt: order.supplierOrderedAt ?? null,
+      supplierOrderNo: order.supplierOrderNo ?? null,
+      purchaseOverrideReason: order.purchaseOverrideReason ?? null,
+      purchasedByAdminId: order.purchasedByAdminId ?? null,
+    };
+  }
+
+  private static toEvents(events: OrderEventEntity[]) {
+    return events.map((event) => ({
+      eventId: event.id,
+      type: event.type,
+      adminId: event.adminId ?? null,
+      userId: event.userId ?? null,
+      message: event.message ?? null,
+      createdAt: event.createDate,
+    }));
+  }
+
+  private static toParcelEvents(
+    order: OrderEntity,
+    events: OrderParcelEventEntity[],
+    language?: LanguageCode,
+  ) {
+    return events.map((event) => ({
+      eventId: event.id,
+      parcelId: event.parcelId,
+      status: event.status,
+      statusLabel: getParcelStatusLabel(
+        event.status,
+        order.shipping?.shippingType,
+        language,
+      ),
+      occurredAt: event.occurredAt,
+      adminId: event.adminId ?? null,
+      message: event.message ?? null,
+    }));
   }
 
   private static toRefunds(order: OrderEntity, refunds: RefundEntity[]) {

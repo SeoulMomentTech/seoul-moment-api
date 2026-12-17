@@ -13,6 +13,7 @@ import {
   ShippingType,
 } from '@app/repository/enum/order.enum';
 import { CartRepositoryService } from '@app/repository/service/cart.repository.service';
+import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { PaymentRepositoryService } from '@app/repository/service/payment.repository.service';
 import { ProductRepositoryService } from '@app/repository/service/product.repository.service';
@@ -96,6 +97,7 @@ export class UserOrderService {
     private readonly invoiceValidationService: InvoiceValidationService,
     private readonly refundRepositoryService: RefundRepositoryService,
     private readonly refundService: RefundService,
+    private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
   ) {}
 
   /**
@@ -290,8 +292,18 @@ export class UserOrderService {
       query.count,
     );
 
+    const parcels = await this.orderParcelRepositoryService.findByOrderIds(
+      orders.map((order) => order.id),
+    );
+
     return [
-      orders.map((order) => GetUserOrderListItemResponse.from(order, language)),
+      orders.map((order) =>
+        GetUserOrderListItemResponse.from(
+          order,
+          language,
+          parcels.filter((parcel) => parcel.orderId === order.id),
+        ),
+      ),
       total,
     ];
   }
@@ -313,12 +325,19 @@ export class UserOrderService {
       );
     }
 
-    const [payment, refunds] = await Promise.all([
+    const [payment, refunds, parcels] = await Promise.all([
       this.paymentRepositoryService.findLatestByOrderId(order.id),
       this.refundRepositoryService.findAllByOrderId(order.id),
+      this.orderParcelRepositoryService.findByOrderIds([order.id]),
     ]);
 
-    return GetUserOrderResponse.from(order, payment, language, refunds);
+    return GetUserOrderResponse.from(
+      order,
+      payment,
+      language,
+      refunds,
+      parcels,
+    );
   }
 
   /**
@@ -694,6 +713,10 @@ export class UserOrderService {
       shipFrom: productItem?.shipFrom ?? null,
       dispatchMinDays: productItem?.dispatchMinDays ?? null,
       dispatchMaxDays: productItem?.dispatchMaxDays ?? null,
+      weightG: productItem?.weightG ?? null,
+      packageLengthCm: productItem?.packageLengthCm ?? null,
+      packageWidthCm: productItem?.packageWidthCm ?? null,
+      packageHeightCm: productItem?.packageHeightCm ?? null,
       unitPrice: line.unitPrice,
       unitDiscountPrice: line.unitDiscountPrice,
       quantity: line.cartItem.quantity,

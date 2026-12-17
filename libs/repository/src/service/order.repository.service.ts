@@ -203,6 +203,15 @@ export class OrderRepositoryService {
     });
   }
 
+  /** 여러 주문을 id 순서로 잠근다 (같은 주문들을 동시에 잡아도 교착이 없게). 트랜잭션 안에서만 부른다 */
+  async findByIdsForUpdate(ids: number[]): Promise<OrderEntity[]> {
+    return this.orderRepository.find({
+      where: { id: In(ids) },
+      order: { id: 'ASC' },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
   async findItemsByOrderId(orderId: number): Promise<OrderItemEntity[]> {
     return this.orderItemRepository.find({
       where: { orderId },
@@ -262,6 +271,7 @@ export class OrderRepositoryService {
     const qb = this.orderRepository
       .createQueryBuilder('o')
       .leftJoinAndSelect('o.items', 'i')
+      .leftJoinAndSelect('o.shipping', 's')
       .where('o.user_id = :userId', { userId });
 
     this.applyUserFilter(qb, filter);

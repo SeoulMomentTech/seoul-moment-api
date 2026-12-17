@@ -159,10 +159,15 @@ export class AdminOrderController {
     description:
       '고객 주문조회의 배송 6단계를 수동으로 바꾼다. 결제 완료 주문만 되고 하나라도 아니면 전부 바뀌지 않는다(409). ' +
       '통관 상태와는 따로다 — 대만 도착(ARRIVED_TAIWAN)으로 바꿔도 통관 완료가 되지 않고, 통관 완료를 넣어도 단계가 넘어가지 않는다. ' +
+      '상품을 모두 박스에 담은 주문은 409 — POST /admin/order/parcel/status 로 박스 상태를 바꾼다. ' +
+      '담지 않은 상품이 남았으면 바꿀 수 있지만 가장 뒤처진 박스보다 앞선 단계이거나 deliveredAt 을 같이 보내면 409 다(수령 시각은 박스의 것을 쓴다). ' +
       'DELIVERED 는 수령 시각(deliveredAt)이 함께 저장된다. 바꿀 때마다 작업 이력에 이전 → 이후 단계가 남는다.',
   })
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ResponseException(HttpStatus.CONFLICT, '없는 주문 / 결제 완료가 아닌 주문')
+  @ResponseException(
+    HttpStatus.CONFLICT,
+    '없는 주문 / 결제 완료가 아닌 주문 / 박스로 나눈 주문',
+  )
   @ResponseException(
     HttpStatus.BAD_REQUEST,
     'deliveredAt 이 미래이거나 DELIVERED 가 아닌 단계와 함께 옴',

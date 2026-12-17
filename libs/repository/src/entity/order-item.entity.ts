@@ -157,6 +157,35 @@ export class OrderItemEntity extends CommonEntity {
   })
   dispatchMaxDays: number | null;
 
+  @Column('int', {
+    name: 'weight_g',
+    nullable: true,
+    comment:
+      '주문 시점 포장 포함 무게 (g). 부분 취소 때 배송비를 다시 계산한다',
+  })
+  weightG: number | null;
+
+  @Column('int', {
+    name: 'package_length_cm',
+    nullable: true,
+    comment: '주문 시점 포장 크기 (cm)',
+  })
+  packageLengthCm: number | null;
+
+  @Column('int', {
+    name: 'package_width_cm',
+    nullable: true,
+    comment: '주문 시점 포장 크기 (cm)',
+  })
+  packageWidthCm: number | null;
+
+  @Column('int', {
+    name: 'package_height_cm',
+    nullable: true,
+    comment: '주문 시점 포장 크기 (cm)',
+  })
+  packageHeightCm: number | null;
+
   @ManyToOne(() => OrderEntity, (order) => order.items, {
     onDelete: 'CASCADE',
     createForeignKeyConstraints: process.env.NODE_ENV !== 'test',

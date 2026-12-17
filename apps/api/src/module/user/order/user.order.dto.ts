@@ -1,4 +1,5 @@
 import { OrderItemEntity } from '@app/repository/entity/order-item.entity';
+import { OrderParcelEntity } from '@app/repository/entity/order-parcel.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { PaymentEntity } from '@app/repository/entity/payment.entity';
 import { RefundEntity } from '@app/repository/entity/refund.entity';
@@ -6,6 +7,7 @@ import { LanguageCode } from '@app/repository/enum/language.enum';
 import {
   DeliveryStage,
   OrderStatus,
+  ParcelStatus,
   PaymentMethod,
   ShippingType,
   UserOrderListFilter,
@@ -20,6 +22,7 @@ import {
   getReadyAt,
   isQuickCancelPeriod,
 } from '@app/repository/helper/order-status.helper';
+import { getParcelStatusLabel } from '@app/repository/helper/parcel-status.helper';
 import { getRefundedAmount } from '@app/repository/helper/refund.helper';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type, plainToInstance } from 'class-transformer';
@@ -535,6 +538,90 @@ export class GetUserOrderShippingResponse {
   } | null;
 }
 
+export class GetUserOrderParcelItemResponse {
+  @ApiProperty({ description: '주문상품 ID (items[].orderItemId)', example: 1 })
+  orderItemId: number;
+
+  @ApiProperty({ description: '이 박스에 담긴 수량', example: 1 })
+  quantity: number;
+}
+
+export class GetUserOrderParcelResponse {
+  @ApiProperty({ description: '박스 ID', example: 12 })
+  parcelId: number;
+
+  @ApiProperty({ description: '주문 안에서의 박스 순서 (1부터)', example: 1 })
+  boxNo: number;
+
+  @ApiProperty({
+    description: '박스 배송 상태',
+    enum: ParcelStatus,
+    example: ParcelStatus.READY_FOR_PICKUP,
+  })
+  status: ParcelStatus;
+
+  @ApiProperty({
+    description: '박스 배송 상태 문구 (Accept-Language 로 번역)',
+    example: '待取貨',
+  })
+  statusLabel: string;
+
+  @ApiPropertyOptional({
+    description: '대만 국내운송사',
+    nullable: true,
+    example: '7-ELEVEN',
+  })
+  carrier: string | null;
+
+  @ApiPropertyOptional({
+    description: '대만 국내운송장 번호',
+    nullable: true,
+    example: 'D1234567890',
+  })
+  trackingNo: string | null;
+
+  @ApiPropertyOptional({
+    description: '운송사에 넘긴 시각. 출고 전이거나 시각을 모르면 null',
+    nullable: true,
+  })
+  handedOverAt: Date | null;
+
+  @ApiPropertyOptional({
+    description:
+      '실제 수령 시각. 수령 완료(DELIVERED)인데 null 이면 수령일을 아직 확인하지 못한 박스다',
+    nullable: true,
+  })
+  deliveredAt: Date | null;
+
+  @ApiProperty({
+    description: '담긴 상품과 수량. 한 상품이 여러 박스에 나뉠 수 있다',
+    type: [GetUserOrderParcelItemResponse],
+  })
+  items: GetUserOrderParcelItemResponse[];
+
+  /** parcels 는 한 주문의 박스 전부 (만든 순) */
+  static toList(
+    parcels: OrderParcelEntity[],
+    shippingType?: ShippingType,
+    language?: LanguageCode,
+  ) {
+    return parcels.map((parcel, index) => ({
+      parcelId: parcel.id,
+      boxNo: index + 1,
+      status: parcel.status,
+      statusLabel: getParcelStatusLabel(parcel.status, shippingType, language),
+      carrier: parcel.carrier ?? null,
+      trackingNo: parcel.trackingNo ?? null,
+      handedOverAt: parcel.handedOverAt ?? null,
+      deliveredAt: parcel.deliveredAt ?? null,
+      items: parcel.items.map(({ orderItemId, quantity }) => ({
+        orderItemId,
+        quantity,
+      })),
+    }));
+  }
+}
+
 export class GetUserOrderRefundResponse {
   @ApiProperty({
     description:
@@ -558,6 +645,14 @@ export class GetUserOrderRefundResponse {
     nullable: true,
   })
   completedAt: Date | null;
+}
+
+function toDeliveryStage(entity: OrderEntity, language?: LanguageCode) {
+  return {
+    deliveryStage: entity.deliveryStage,
+    deliveryStageLabel: getDeliveryStageLabel(entity.deliveryStage, language),
+    deliveryStep: getDeliveryStep(entity.deliveryStage),
+  };
 }
 
 export class GetUserOrderResponse {
@@ -736,6 +831,14 @@ export class GetUserOrderResponse {
   @ApiProperty({ description: '주문 라인', type: [GetUserOrderItemResponse] })
   items: GetUserOrderItemResponse[];
 
+  @ApiProperty({
+    description:
+      '박스별 배송 상태. 박스를 나누기 전이면 빈 배열이고 그때는 deliveryStage 를 보여 준다. ' +
+      '박스가 있으면 deliveryStage 는 가장 뒤처진 박스나 아직 담지 않은 상품을 따른다',
+    type: [GetUserOrderParcelResponse],
+  })
+  parcels: GetUserOrderParcelResponse[];
+
   @ApiProperty({ description: '배송지', type: GetUserOrderShippingResponse })
   shipping: GetUserOrderShippingResponse;
 
@@ -744,6 +847,7 @@ export class GetUserOrderResponse {
     payment?: PaymentEntity | null,
     language?: LanguageCode,
     refunds: RefundEntity[] = [],
+    parcels: OrderParcelEntity[] = [],
   ) {
     const refund = refunds[refunds.length - 1];
 
@@ -754,9 +858,7 @@ export class GetUserOrderResponse {
       orderNumber: entity.orderNumber,
       status: entity.status,
       statusLabel: getOrderStatusLabel(entity.status, language),
-      deliveryStage: entity.deliveryStage,
-      deliveryStageLabel: getDeliveryStageLabel(entity.deliveryStage, language),
-      deliveryStep: getDeliveryStep(entity.deliveryStage),
+      ...toDeliveryStage(entity, language),
       paymentMethod: entity.paymentMethod,
       paymentMethodLabel: this.toMethodLabel(entity, payment, language),
       totalProductAmount: entity.totalProductAmount,
@@ -770,13 +872,7 @@ export class GetUserOrderResponse {
       deliveredAt: entity.deliveredAt ?? null,
       localCarrier: entity.localCarrier ?? null,
       localTrackingNo: entity.localTrackingNo ?? null,
-      canRequestCancel: canRequestCancel(entity),
-      isQuickCancelPeriod: isQuickCancelPeriod(entity, new Date()),
-      quickCancelUntil:
-        entity.status === OrderStatus.PAID
-          ? getReadyAt(entity.paidAt ?? null)
-          : null,
-      cancellationRequestedAt: entity.cancellationRequestedAt ?? null,
+      ...this.toCancellation(entity),
       payment: payment ? GetOrderPaymentResponse.from(payment) : null,
       invoice: entity.invoice
         ? GetOrderInvoiceResponse.from(entity.invoice)
@@ -784,8 +880,25 @@ export class GetUserOrderResponse {
       items: (entity.items ?? []).map((item) =>
         GetUserOrderItemResponse.from(item, language),
       ),
+      parcels: GetUserOrderParcelResponse.toList(
+        parcels,
+        entity.shipping?.shippingType,
+        language,
+      ),
       shipping: this.toShipping(entity),
     });
+  }
+
+  private static toCancellation(entity: OrderEntity) {
+    return {
+      canRequestCancel: canRequestCancel(entity),
+      isQuickCancelPeriod: isQuickCancelPeriod(entity, new Date()),
+      quickCancelUntil:
+        entity.status === OrderStatus.PAID
+          ? getReadyAt(entity.paidAt ?? null)
+          : null,
+      cancellationRequestedAt: entity.cancellationRequestedAt ?? null,
+    };
   }
 
   private static toShippingFees(entity: OrderEntity) {
@@ -969,7 +1082,18 @@ export class GetUserOrderListItemResponse {
   })
   items: GetUserOrderItemResponse[];
 
-  static from(entity: OrderEntity, language?: LanguageCode) {
+  @ApiProperty({
+    description:
+      '박스별 배송 상태. 상품 카드에는 orderItemId 가 같은 박스의 statusLabel 을 보여 준다. 박스를 나누기 전이면 빈 배열',
+    type: [GetUserOrderParcelResponse],
+  })
+  parcels: GetUserOrderParcelResponse[];
+
+  static from(
+    entity: OrderEntity,
+    language?: LanguageCode,
+    parcels: OrderParcelEntity[] = [],
+  ) {
     const first = entity.items?.[0];
 
     return plainToInstance(this, {
@@ -979,9 +1103,7 @@ export class GetUserOrderListItemResponse {
       paidAt: entity.paidAt ?? null,
       status: entity.status,
       statusLabel: getOrderStatusLabel(entity.status, language),
-      deliveryStage: entity.deliveryStage,
-      deliveryStageLabel: getDeliveryStageLabel(entity.deliveryStage, language),
-      deliveryStep: getDeliveryStep(entity.deliveryStage),
+      ...toDeliveryStage(entity, language),
       totalAmount: entity.totalAmount,
       internationalDiscount: entity.internationalDiscount,
       cancellationRequested: !!entity.cancellationRequestedAt,
@@ -989,6 +1111,11 @@ export class GetUserOrderListItemResponse {
       representativeImageUrl: first?.imageUrlSnapshot ?? null,
       representativeOptionText: first?.optionTextSnapshot ?? null,
       itemCount: entity.items?.length ?? 0,
+      parcels: GetUserOrderParcelResponse.toList(
+        parcels,
+        entity.shipping?.shippingType,
+        language,
+      ),
       items: (entity.items ?? []).map((item) =>
         GetUserOrderItemResponse.from(item, language),
       ),

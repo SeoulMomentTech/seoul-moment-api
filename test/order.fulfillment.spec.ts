@@ -56,6 +56,9 @@ describe('주문 현황·발주 (E2E)', () => {
       'order_event',
       'shipment_order',
       'shipment',
+      'order_parcel_event',
+      'order_parcel_item',
+      'order_parcel',
       'payment_event',
       'payment',
       'order_invoice',
@@ -1169,6 +1172,390 @@ describe('주문 현황·발주 (E2E)', () => {
     });
   });
 
+  async function itemIds(orderId: number): Promise<number[]> {
+    const rows = await dataSource.query(
+      `SELECT id FROM order_item WHERE order_id = $1 ORDER BY id`,
+      [orderId],
+    );
+
+    return rows.map((row: { id: number }) => row.id);
+  }
+
+  function addParcel(orderId: number, ids: number[], quantity = 1) {
+    return adminSend('post', `${ADMIN_ORDER_BASE}/${orderId}/parcel`, {
+      items: ids.map((orderItemId) => ({ orderItemId, quantity })),
+    });
+  }
+
+  function setStatus(
+    parcelIds: number[],
+    status: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    return adminSend('post', `${ADMIN_ORDER_BASE}/parcel/status`, {
+      parcelIds,
+      status,
+      ...extra,
+    });
+  }
+
+  describe('박스 — /admin/order/:id/parcel · /admin/order/parcel/*', () => {
+    /** 상품 2개짜리 주문을 박스 2개로 나눈다 */
+    async function splitOrder(token: string, paidHoursAgo = 0) {
+      const orderId = await placeOrder(token, { lines: 2, paidHoursAgo });
+      const items = await itemIds(orderId);
+      const parcels: number[] = [];
+
+      for (const id of items) {
+        const res = await addParcel(orderId, [id]).expect(201);
+
+        parcels.push(res.body.data.parcelId);
+      }
+
+      return { orderId, items, parcels };
+    }
+
+    it('한 박스만 수령하면 그 상품만 수령 완료이고 주문은 배송 완료가 아니다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const { orderId, items, parcels } = await splitOrder(token);
+      const receivedAt = new Date(Date.now() - HOUR * 1000).toISOString();
+
+      // When
+      await setStatus(parcels, 'SHIPPED').expect(204);
+      await setStatus([parcels[0]], 'DELIVERED', {
+        deliveredAt: receivedAt,
+      }).expect(204);
+
+      // Then — 상세와 목록이 같은 박스를 보여 준다
+      const detail = (await userGetOrder(token, orderId)).body.data;
+      const list = (
+        await request(app.getHttpServer())
+          .get(ORDER_BASE)
+          .set('Authorization', `Bearer ${token}`)
+          .set('Accept-language', 'zh-TW')
+      ).body.data.list[0];
+
+      for (const order of [detail, list]) {
+        expect(order.deliveryStage).toBe('LOCAL_DELIVERY');
+        expect(order.parcels).toHaveLength(2);
+        expect(order.parcels[0]).toMatchObject({
+          parcelId: parcels[0],
+          boxNo: 1,
+          status: 'DELIVERED',
+          deliveredAt: receivedAt,
+          items: [{ orderItemId: items[0], quantity: 1 }],
+        });
+        expect(order.parcels[1]).toMatchObject({
+          boxNo: 2,
+          status: 'SHIPPED',
+          deliveredAt: null,
+        });
+        expect(order.parcels[1].handedOverAt).not.toBeNull();
+      }
+      // 주소배송이라 取貨(픽업)가 아니라 送達 이다
+      expect(list.parcels[0].statusLabel).toBe('已送達');
+      expect(detail.deliveredAt).toBeNull();
+    });
+
+    it('모두 수령하면 주문도 배송 완료이고 수령 시각은 마지막 박스의 것이다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const { orderId, parcels } = await splitOrder(token);
+      const first = new Date(Date.now() - 5 * HOUR * 1000).toISOString();
+      const last = new Date(Date.now() - 2 * HOUR * 1000).toISOString();
+
+      // When — 나중 박스를 먼저 입력한다
+      await setStatus([parcels[1]], 'DELIVERED', { deliveredAt: last });
+      await setStatus([parcels[0]], 'DELIVERED', { deliveredAt: first });
+
+      // Then
+      const detail = (await userGetOrder(token, orderId)).body.data;
+      expect(detail.deliveryStage).toBe('DELIVERED');
+      expect(detail.deliveredAt).toBe(last);
+
+      // When — 수령 오인식이라 되돌린다
+      await setStatus([parcels[1]], 'DELIVERY_EXCEPTION').expect(204);
+
+      // Then
+      const reverted = (await userGetOrder(token, orderId)).body.data;
+      expect(reverted.deliveryStage).toBe('LOCAL_DELIVERY');
+      expect(reverted.deliveredAt).toBeNull();
+      expect(reverted.parcels[1].deliveredAt).toBeNull();
+      const admin = (await adminGet(`/${orderId}`)).body.data;
+      expect(admin.delivery.parcelEvents[0]).toMatchObject({
+        parcelId: parcels[1],
+        status: 'DELIVERY_EXCEPTION',
+      });
+      expect(admin.delivery.parcelEvents[0].message).toContain(last);
+    });
+
+    it('수령일을 모르면 비워 두고 나중에 채운다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const orderId = await placeOrder(token);
+      const { parcelId } = (await addParcel(orderId, await itemIds(orderId)))
+        .body.data;
+      const receivedAt = new Date(Date.now() - HOUR * 1000).toISOString();
+
+      // When
+      await setStatus([parcelId], 'DELIVERED').expect(204);
+
+      // Then
+      const unknown = (await userGetOrder(token, orderId)).body.data;
+      expect(unknown.deliveryStage).toBe('DELIVERED');
+      expect(unknown.deliveredAt).toBeNull();
+      expect(unknown.parcels[0].deliveredAt).toBeNull();
+
+      // When — 날짜를 채운 뒤 실수로 한 번 더 누른다
+      await setStatus([parcelId], 'DELIVERED', { deliveredAt: receivedAt });
+      await setStatus([parcelId], 'DELIVERED').expect(204);
+
+      // Then
+      const known = (await userGetOrder(token, orderId)).body.data;
+      expect(known.deliveredAt).toBe(receivedAt);
+      expect(known.parcels[0].deliveredAt).toBe(receivedAt);
+    });
+
+    it('보내지 않는 상품이 남은 주문은 관리자가 직접 배송 완료로 바꾼다', async () => {
+      // Given — 2개 중 1개만 담아 보낸다 (나머지는 품절로 부분 환불했다고 본다)
+      const { token } = await signUpAndLogin();
+      const orderId = await placeOrder(token, { lines: 2 });
+      const [first] = await itemIds(orderId);
+      const { parcelId } = (await addParcel(orderId, [first])).body.data;
+      const complete = () =>
+        changeStage([orderId], { deliveryStage: 'DELIVERED' });
+
+      // When / Then — 박스보다 앞서갈 수는 없다
+      await setStatus([parcelId], 'SHIPPED').expect(204);
+      expect((await complete()).status).toBe(409);
+
+      await setStatus([parcelId], 'DELIVERED').expect(204);
+      const before = (await userGetOrder(token, orderId)).body.data;
+      expect(before.deliveryStage).toBe('PREPARING_ORDER');
+      expect((await complete()).status).toBe(204);
+      const after = (await userGetOrder(token, orderId)).body.data;
+      expect(after.deliveryStage).toBe('DELIVERED');
+      // 박스의 수령일을 모르면 주문도 비워 두고, 주문에 직접 넣을 수도 없다
+      expect(after.deliveredAt).toBeNull();
+      const given = await changeStage([orderId], {
+        deliveryStage: 'DELIVERED',
+        deliveredAt: new Date(Date.now() - 1000).toISOString(),
+      });
+      expect(given.status).toBe(409);
+
+      // 박스를 되돌리면 주문도 따라 내려간다
+      await setStatus([parcelId], 'DELIVERY_EXCEPTION').expect(204);
+      const reverted = (await userGetOrder(token, orderId)).body.data;
+      expect(reverted.deliveryStage).toBe('LOCAL_DELIVERY');
+    });
+
+    it('배송 시작을 안 누르고 수령 완료로 바꾸면 인계 시각은 비워 둔다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const { orderId, parcels } = await splitOrder(token);
+
+      // When
+      await setStatus([parcels[0]], 'DELIVERED').expect(204);
+
+      // Then
+      const detail = (await userGetOrder(token, orderId)).body.data;
+      expect(detail.parcels[0].handedOverAt).toBeNull();
+    });
+
+    it('주문 수량보다 많이, 또는 다른 주문의 상품은 담을 수 없다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const orderId = await placeOrder(token);
+      const other = await placeOrder(token);
+      const [item] = await itemIds(orderId);
+
+      // When / Then
+      expect((await addParcel(orderId, [item], 2)).status).toBe(409);
+      expect((await addParcel(orderId, await itemIds(other))).status).toBe(409);
+      expect((await addParcel(orderId, [item, item])).status).toBe(400);
+
+      // 동시에 눌러도 하나만 만들어진다
+      const both = await Promise.all([
+        addParcel(orderId, [item]),
+        addParcel(orderId, [item]),
+      ]);
+      expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
+    });
+
+    it('출고 전 박스는 지우고 다시 담을 수 있고, 출고한 박스는 지울 수 없다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const orderId = await placeOrder(token);
+      const items = await itemIds(orderId);
+      const first = (await addParcel(orderId, items)).body.data.parcelId;
+
+      // When
+      await adminSend(
+        'delete',
+        `${ADMIN_ORDER_BASE}/parcel/${first}`,
+        {},
+      ).expect(204);
+      const second = (await addParcel(orderId, items).expect(201)).body.data
+        .parcelId;
+      await setStatus([second], 'SHIPPED').expect(204);
+
+      // Then
+      await adminSend(
+        'delete',
+        `${ADMIN_ORDER_BASE}/parcel/${second}`,
+        {},
+      ).expect(409);
+      await setStatus([first], 'SHIPPED').expect(404);
+      const detail = (await userGetOrder(token, orderId)).body.data;
+      expect(detail.parcels.map((x: any) => x.parcelId)).toEqual([second]);
+    });
+
+    it('이미 대만에 도착한 주문은 그 단계의 박스로 시작하고, 박스가 있으면 단계를 직접 못 바꾼다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const orderId = await placeOrder(token);
+      await changeStage([orderId], { deliveryStage: 'ARRIVED_TAIWAN' });
+
+      // When
+      await addParcel(orderId, await itemIds(orderId)).expect(201);
+
+      // Then
+      const detail = (await userGetOrder(token, orderId)).body.data;
+      expect(detail.deliveryStage).toBe('ARRIVED_TAIWAN');
+      expect(detail.parcels[0].status).toBe('TW_WAREHOUSE_RECEIVED');
+      const res = await changeStage([orderId], { deliveryStage: 'DELIVERED' });
+      expect(res.status).toBe(409);
+    });
+
+    it('지연·분실은 단계를 유지하고, 출고 전으로 되돌리면 인계 기록을 지운다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const { orderId, parcels } = await splitOrder(token);
+      const read = async () => (await userGetOrder(token, orderId)).body.data;
+
+      // When / Then
+      await setStatus(parcels, 'INTERNATIONAL_TRANSIT').expect(204);
+      await setStatus([parcels[0]], 'PACKAGE_LOST').expect(204);
+      const lost = await read();
+      expect(lost.deliveryStage).toBe('INTERNATIONAL_SHIPPING');
+      expect(lost.parcels[0].handedOverAt).toBeNull();
+
+      await setStatus(parcels, 'SHIPPED').expect(204);
+      await setStatus(parcels, 'INSPECTING').expect(204);
+      const reverted = await read();
+      expect(reverted.deliveryStage).toBe('ARRIVED_TAIWAN');
+      expect(reverted.parcels[0].handedOverAt).toBeNull();
+    });
+
+    it('취소된 주문은 새로 출고할 수 없지만 이미 나간 박스의 반송은 기록한다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const { orderId, parcels } = await splitOrder(token);
+      await setStatus([parcels[0]], 'SHIPPED').expect(204);
+      await dataSource.query(
+        `UPDATE "order" SET status = 'CANCELED' WHERE id = $1`,
+        [orderId],
+      );
+
+      // When / Then
+      expect((await setStatus(parcels, 'SHIPPED')).status).toBe(409);
+      expect((await setStatus([parcels[0]], 'RETURN_COMPLETED')).status).toBe(
+        204,
+      );
+      const detail = (await userGetOrder(token, orderId)).body.data;
+      expect(detail.status).toBe('CANCELED');
+      expect(detail.parcels.map((x: any) => x.status)).toEqual([
+        'RETURN_COMPLETED',
+        'PREPARING',
+      ]);
+    });
+
+    it('운송장을 박스마다 넣고 지운다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const { orderId, parcels } = await splitOrder(token);
+      const path = `${ADMIN_ORDER_BASE}/parcel/${parcels[1]}`;
+
+      // When
+      await adminSend('patch', path, {
+        carrier: '7-ELEVEN',
+        trackingNo: ' D123 ',
+      }).expect(204);
+      await adminSend('patch', path, { carrier: null }).expect(204);
+
+      // Then
+      const detail = (await userGetOrder(token, orderId)).body.data;
+      expect(detail.parcels[0].trackingNo).toBeNull();
+      expect(detail.parcels[1]).toMatchObject({
+        carrier: null,
+        trackingNo: 'D123',
+      });
+      await adminSend('patch', path, {}).expect(400);
+    });
+
+    it('수령 시각은 미래이거나 다른 상태와 함께 보낼 수 없고, 고객 토큰으로는 못 쓴다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const { parcels } = await splitOrder(token);
+      const past = new Date(Date.now() - 1000).toISOString();
+      const future = new Date(Date.now() + HOUR * 1000).toISOString();
+
+      // When / Then
+      for (const [status, deliveredAt] of [
+        ['DELIVERED', future],
+        ['DELIVERED', '2026-01-02T10:00'],
+        ['DELIVERED', '2026-01-02'],
+        ['DELIVERED', '2026-01-02T10:00:00+99:99'],
+        ['SHIPPED', past],
+      ]) {
+        const res = await setStatus(parcels, status, { deliveredAt });
+        expect(res.status).toBe(400);
+      }
+      await request(app.getHttpServer())
+        .post(`${ADMIN_ORDER_BASE}/parcel/status`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ parcelIds: parcels, status: 'SHIPPED' })
+        .expect(401);
+    });
+
+    it('주문 시점의 무게와 포장 크기를 주문상품에 남긴다', async () => {
+      // Given
+      const { token } = await signUpAndLogin();
+      const variantId = await createVariant(1000);
+      await dataSource.query(
+        `UPDATE product_item SET weight_g = 700, package_length_cm = 30,
+                package_width_cm = 20, package_height_cm = 5
+          WHERE id = (SELECT product_item_id FROM product_variant WHERE id = $1)`,
+        [variantId],
+      );
+
+      // When
+      await request(app.getHttpServer())
+        .post(ORDER_BASE)
+        .set('Authorization', `Bearer ${token}`)
+        .send({
+          cartItemIds: [await addToCart(token, variantId)],
+          paymentMethod: 'LINE_PAY',
+          useDefaultShipping: true,
+        })
+        .expect(201);
+
+      // Then
+      const rows = await dataSource.query(
+        `SELECT weight_g, package_length_cm, package_width_cm, package_height_cm FROM order_item`,
+      );
+      expect(rows).toEqual([
+        {
+          weight_g: 700,
+          package_length_cm: 30,
+          package_width_cm: 20,
+          package_height_cm: 5,
+        },
+      ]);
+    });
+  });
+
   describe('/admin/shipment — 통관·물류', () => {
     const SHIPMENT_BASE = '/admin/shipment';
 
@@ -1593,6 +1980,118 @@ describe('주문 현황·발주 (E2E)', () => {
         amount: row.total_amount,
       };
     }
+
+    describe('박스 출고와 취소', () => {
+      function cancel(token: string, orderId: number) {
+        return request(app.getHttpServer())
+          .post(`${ORDER_BASE}/${orderId}/cancel-request`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({})
+          .expect(204);
+      }
+
+      async function withParcel(
+        token: string,
+        options?: Parameters<typeof paidOrder>[1],
+      ) {
+        const order = await paidOrder(token, options);
+        const res = await addParcel(
+          order.orderId,
+          await itemIds(order.orderId),
+        ).expect(201);
+
+        return { ...order, parcelId: res.body.data.parcelId as number };
+      }
+
+      it.each(['PREPARING', 'LOGISTICS_CREATE_FAILED'])(
+        '출고 전(%s)이면 24시간 안 취소는 바로 환불된다',
+        async (status) => {
+          // Given
+          const { token } = await signUpAndLogin();
+          const { orderId, parcelId, amount } = await withParcel(token);
+          await setStatus([parcelId], status).expect(204);
+
+          // When
+          await cancel(token, orderId);
+
+          // Then
+          expect(refundSpy).toHaveBeenCalledWith(TX_ID, amount);
+          const detail = (await userGetOrder(token, orderId)).body.data;
+          expect(detail.status).toBe('CANCELED');
+        },
+      );
+
+      it.each(['SHIPPED', 'SHIPMENT_DELAYED'])(
+        '일부라도 출고했으면(%s) 24시간 안이어도 자동 환불하지 않는다',
+        async (status) => {
+          // Given — 아직 담지 않은 상품이 남아 있다
+          const { token } = await signUpAndLogin();
+          const { orderId } = await paidOrder(token);
+          const [item] = await itemIds(orderId);
+          await dataSource.query(
+            `UPDATE order_item SET quantity = 2 WHERE id = $1`,
+            [item],
+          );
+          const { parcelId } = (await addParcel(orderId, [item])).body.data;
+          await setStatus([parcelId], 'SHIPPED').expect(204);
+          await setStatus([parcelId], status).expect(204);
+          await changeStage([orderId], {
+            deliveryStage: 'ORDER_CONFIRMED',
+          }).expect(409);
+
+          // When
+          await cancel(token, orderId);
+
+          // Then
+          expect(refundSpy).not.toHaveBeenCalled();
+          const detail = (await userGetOrder(token, orderId)).body.data;
+          expect(detail.deliveryStage).toBe('PREPARING_ORDER');
+          expect(detail.cancellationRequestedAt).not.toBeNull();
+          expect(detail.refund).toBeNull();
+          // 나간 박스를 출고 전으로 되돌릴 수 없고, 반송은 기록할 수 있다
+          await setStatus([parcelId], 'INSPECTING').expect(409);
+          await setStatus([parcelId], 'RETURN_COMPLETED').expect(204);
+        },
+      );
+
+      it('취소가 접수된 주문의 박스는 출고할 수 없다', async () => {
+        // Given — 24시간이 지나 관리자가 확인할 취소
+        const { token } = await signUpAndLogin();
+        const { orderId, parcelId } = await withParcel(token, {
+          paidHoursAgo: 30,
+        });
+        await cancel(token, orderId);
+
+        // When / Then
+        for (const status of ['SHIPPED', 'DELIVERED']) {
+          const res = await setStatus([parcelId], status);
+          expect(res.status).toBe(409);
+        }
+        await setStatus([parcelId], 'INSPECTING').expect(204);
+      });
+
+      it('전액 환불이 끝나지 않은 주문은 출고할 수 없고, 부분 환불이면 남은 상품을 보낸다', async () => {
+        // Given — LINE Pay 응답을 못 받아 환불이 열려 있다
+        const { token } = await signUpAndLogin();
+        const full = await withParcel(token);
+        const partial = await withParcel(token);
+        refundSpy.mockRejectedValue(new Error('timeout'));
+        await refund(full.orderId);
+        await refund(partial.orderId, { amount: 100 });
+
+        // When
+        const blocked = await setStatus([full.parcelId], 'SHIPPED');
+        const allowed = await setStatus([partial.parcelId], 'SHIPPED');
+
+        // Then
+        const open = await dataSource.query(
+          `SELECT order_id FROM refund WHERE status <> 'COMPLETED' ORDER BY order_id`,
+        );
+        expect(open).toHaveLength(2);
+        expect(blocked.status).toBe(409);
+        expect(allowed.status).toBe(204);
+      });
+    });
 
     function refund(orderId: number, body: Record<string, unknown> = {}) {
       return adminSend('post', `${ADMIN_ORDER_BASE}/${orderId}/refund`, body);

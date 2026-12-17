@@ -42,6 +42,9 @@ import { OptionEntity } from './entity/option.entity';
 import { OrderEventEntity } from './entity/order-event.entity';
 import { OrderInvoiceEntity } from './entity/order-invoice.entity';
 import { OrderItemEntity } from './entity/order-item.entity';
+import { OrderParcelEventEntity } from './entity/order-parcel-event.entity';
+import { OrderParcelItemEntity } from './entity/order-parcel-item.entity';
+import { OrderParcelEntity } from './entity/order-parcel.entity';
 import { OrderShippingEntity } from './entity/order-shipping.entity';
 import { OrderEntity } from './entity/order.entity';
 import { PartnerCategoryEntity } from './entity/partner-category.entity';
@@ -87,6 +90,7 @@ import { HomeRepositoryService } from './service/home.repository.service';
 import { LanguageRepositoryService } from './service/language.repository.service';
 import { NewsRepositoryService } from './service/news.repository.service';
 import { OptionRepositoryService } from './service/option.repository.service';
+import { OrderParcelRepositoryService } from './service/order-parcel.repository.service';
 import { OrderRepositoryService } from './service/order.repository.service';
 import { PartnerRepositoryService } from './service/partner.repository.service';
 import { PaymentRepositoryService } from './service/payment.repository.service';
@@ -169,6 +173,9 @@ import { UserRepositoryService } from './service/user.repository.service';
       OrderShippingEntity,
       OrderInvoiceEntity,
       OrderEventEntity,
+      OrderParcelEntity,
+      OrderParcelItemEntity,
+      OrderParcelEventEntity,
       RefundEntity,
       ShipmentEntity,
       ShipmentOrderEntity,
@@ -202,6 +209,7 @@ import { UserRepositoryService } from './service/user.repository.service';
     AiConsultLogRepositoryService,
     CartRepositoryService,
     OrderRepositoryService,
+    OrderParcelRepositoryService,
     PaymentRepositoryService,
     ShippingRepositoryService,
     ShipmentRepositoryService,
@@ -231,6 +239,7 @@ import { UserRepositoryService } from './service/user.repository.service';
     AiConsultLogRepositoryService,
     CartRepositoryService,
     OrderRepositoryService,
+    OrderParcelRepositoryService,
     PaymentRepositoryService,
     ShippingRepositoryService,
     ShipmentRepositoryService,

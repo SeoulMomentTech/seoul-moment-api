@@ -4,6 +4,8 @@ import { AdminRoleGuard } from 'apps/api/src/guard/admin-role.guard';
 
 import { AdminOrderController } from './admin.order.controller';
 import { AdminOrderService } from './admin.order.service';
+import { AdminParcelController } from './admin.parcel.controller';
+import { AdminParcelService } from './admin.parcel.service';
 import { AdminRefundController } from './admin.refund.controller';
 import { AdminRefundService } from './admin.refund.service';
 import { AdminShipmentController } from './admin.shipment.controller';
@@ -16,11 +18,13 @@ import { RefundModule } from '../../refund/refund.module';
   controllers: [
     AdminOrderController,
     AdminShipmentController,
+    AdminParcelController,
     AdminRefundController,
   ],
   providers: [
     AdminOrderService,
     AdminShipmentService,
+    AdminParcelService,
     AdminRefundService,
     AdminRoleGuard,
   ],
