@@ -2,8 +2,10 @@ import {
   PostFeeRow,
   ShippingPolicyEntity,
 } from '@app/repository/entity/shipping-policy.entity';
+import { LogisticsChannel } from '@app/repository/enum/logistics.enum';
 import { CvsChain, ShippingType } from '@app/repository/enum/order.enum';
 import { ShipFrom } from '@app/repository/enum/product.enum';
+import { getChannelsOf } from '@app/repository/helper/logistics.helper';
 
 /**
  * 박스 단위 배송비 (배송 정책 2026-12-15).
@@ -34,6 +36,8 @@ export enum ShippingUnavailableReason {
   OVER_AMOUNT = 'OVER_AMOUNT',
   /** 고른 편의점·매장으로는 보내지 않는다 (Hi-Life, 외섬 FamilyMart) */
   UNSUPPORTED_STORE = 'UNSUPPORTED_STORE',
+  /** 이 방법으로 보낼 수 없게 관리자가 막아 둔 상품이 있다 */
+  PRODUCT_RESTRICTED = 'PRODUCT_RESTRICTED',
 }
 
 /** 박스 한도. 경계값은 포함한다. 크기는 긴 변부터 본다 */
@@ -80,14 +84,19 @@ export interface ShippingItem {
   weightG: number | null;
   /** 세 변. 하나라도 비면 null */
   sizeCm: [number, number, number] | null;
+  /** 이 상품을 보낼 수 없는 채널. 없으면 모두 가능 */
+  blockedChannels?: LogisticsChannel[] | null;
 }
 
 export interface ShippingTarget {
-  shippingType: ShippingType;
+  /** 아직 안 골랐으면(장바구니) null — 주소배송, 안 되면 싼 편의점으로 예상한다 */
+  shippingType: ShippingType | null;
   postZone: PostZone;
   /** 아직 매장을 안 골랐으면 null */
   cvsChain: CvsChain | null;
   isRemoteStore: boolean;
+  /** 관리자가 켜 둔 채널. 생략하면 모두 켜진 것으로 본다 */
+  enabledChannels?: LogisticsChannel[];
 }
 
 export interface ShippingOption {
@@ -97,14 +106,14 @@ export interface ShippingOption {
   unavailableReason: ShippingUnavailableReason | null;
   boxCount: number;
   fee: number;
+  /** 이 방법을 막은 상품. 상품 탓이 아니면 빈 배열 */
+  blockedProductItemIds: number[];
 }
 
 export interface ShippingQuote {
   koreaFee: number;
   options: ShippingOption[];
   selected: ShippingOption;
-  /** 배송비를 못 정하게 만든 상품 */
-  missingProductItemIds: number[];
 }
 
 /** 쌓아 담는 박스. 바닥은 가장 큰 상품, 높이는 상품 두께의 합이다 */
@@ -297,32 +306,135 @@ function hasShippingInfo(item: ShippingItem): boolean {
   return !!item.shipFrom && !!item.weightG && !!item.sizeCm;
 }
 
+interface ShippingProblem {
+  reason: ShippingUnavailableReason;
+  items: ShippingItem[];
+}
+
+/**
+ * 채널 설정과 상품별 제한으로 이 방법이 막히는지. 한 상품이라도 켜진 채널이 전부 막혀 있으면
+ * 주문 전체에서 막는다. 우체국은 꺼져 있어도 관리자가 직접 부칠 수 있어 상품 제한만 본다.
+ */
+function findChannelProblem(
+  items: ShippingItem[],
+  shippingType: ShippingType,
+  chain: CvsChain | null,
+  enabled?: LogisticsChannel[],
+): ShippingProblem | null {
+  const channels = getChannelsOf(shippingType, chain)?.filter(
+    (channel) =>
+      shippingType === ShippingType.HOME ||
+      !enabled ||
+      enabled.includes(channel),
+  );
+
+  if (!channels) {
+    return null;
+  }
+
+  if (channels.length === 0) {
+    return { reason: ShippingUnavailableReason.UNSUPPORTED_STORE, items: [] };
+  }
+
+  const blocked = items.filter((item) =>
+    channels.every((channel) => item.blockedChannels?.includes(channel)),
+  );
+
+  return blocked.length > 0
+    ? { reason: ShippingUnavailableReason.PRODUCT_RESTRICTED, items: blocked }
+    : null;
+}
+
+/** 새 요금을 쓰지 않을 때도 고른 방법으로 보낼 수 있는지만 본다 */
+export function findTargetProblem(
+  items: ShippingItem[],
+  target: ShippingTarget,
+): ShippingProblem | null {
+  if (!target.shippingType) {
+    return null;
+  }
+
+  const chains =
+    target.shippingType === ShippingType.HOME || target.cvsChain
+      ? [target.cvsChain]
+      : [CvsChain.UNIMART, CvsChain.FAMI];
+  const problems = chains.map((chain) =>
+    findChannelProblem(
+      items,
+      target.shippingType,
+      chain,
+      target.enabledChannels,
+    ),
+  );
+
+  // 매장을 아직 안 골랐으면 한 곳이라도 되면 된다
+  return problems.every((problem) => problem) ? problems[0] : null;
+}
+
+function findProblem(
+  items: ShippingItem[],
+  limit: BoxLimit | undefined,
+  method: Pick<ShippingOption, 'shippingType' | 'cvsChain'>,
+  enabled?: LogisticsChannel[],
+): ShippingProblem | null {
+  if (!limit) {
+    return { reason: ShippingUnavailableReason.UNSUPPORTED_STORE, items: [] };
+  }
+
+  const channelProblem = findChannelProblem(
+    items,
+    method.shippingType,
+    method.cvsChain,
+    enabled,
+  );
+
+  if (channelProblem) {
+    return channelProblem;
+  }
+
+  const missing = items.filter((item) => !hasShippingInfo(item));
+
+  if (missing.length > 0) {
+    return {
+      reason: ShippingUnavailableReason.MISSING_PRODUCT_INFO,
+      items: missing,
+    };
+  }
+
+  const blocked = (items as ReadyItem[])
+    .map((item) => ({ item, reason: findBlockReason(item, limit) }))
+    .filter(({ reason }) => reason);
+
+  return blocked.length > 0
+    ? { reason: blocked[0].reason, items: blocked.map(({ item }) => item) }
+    : null;
+}
+
+export function toProductItemIds(items: ShippingItem[]): number[] {
+  return [...new Set(items.flatMap((item) => item.productItemId ?? []))];
+}
+
 function quoteOption(
   items: ShippingItem[],
   limit: BoxLimit | undefined,
   method: Pick<ShippingOption, 'shippingType' | 'cvsChain'>,
   toFee: (box: Box) => number,
+  enabled?: LogisticsChannel[],
 ): ShippingOption {
-  const ready = items.filter(hasShippingInfo) as ReadyItem[];
-  const reason = !limit
-    ? ShippingUnavailableReason.UNSUPPORTED_STORE
-    : ready.length < items.length
-      ? ShippingUnavailableReason.MISSING_PRODUCT_INFO
-      : (ready
-          .map((item) => findBlockReason(item, limit))
-          .find((blocked) => blocked) ?? null);
+  const problem = findProblem(items, limit, method, enabled);
 
-  if (!limit || reason) {
+  if (!limit || problem) {
     return {
       ...method,
       isAvailable: false,
-      unavailableReason: reason,
+      unavailableReason: problem.reason,
       boxCount: 0,
       fee: 0,
+      blockedProductItemIds: toProductItemIds(problem.items),
     };
   }
 
-  const boxes = packByShipFrom(ready, limit);
+  const boxes = packByShipFrom(items as ReadyItem[], limit);
 
   return {
     ...method,
@@ -330,6 +442,7 @@ function quoteOption(
     unavailableReason: null,
     boxCount: boxes.reduce((sum, box) => sum + box.count, 0),
     fee: boxes.reduce((sum, box) => sum + toFee(box) * box.count, 0),
+    blockedProductItemIds: [],
   };
 }
 
@@ -338,11 +451,15 @@ function selectOption(
   options: ShippingOption[],
   target: ShippingTarget,
 ): ShippingOption {
-  if (target.shippingType === ShippingType.HOME) {
+  const stores = options.slice(1);
+
+  if (
+    target.shippingType === ShippingType.HOME ||
+    (!target.shippingType &&
+      (options[0].isAvailable || !stores.some((option) => option.isAvailable)))
+  ) {
     return options[0];
   }
-
-  const stores = options.slice(1);
 
   if (target.cvsChain) {
     return stores.find((option) => option.cvsChain === target.cvsChain);
@@ -375,6 +492,7 @@ export function quoteShipping(
       POST_LIMIT,
       { shippingType: ShippingType.HOME, cvsChain: null },
       (box) => calculatePostFee(rows, box.weightG, target.postZone),
+      target.enabledChannels,
     ),
     ...chains.map((cvsChain) =>
       quoteOption(
@@ -387,6 +505,7 @@ export function quoteShipping(
           : CVS_LIMITS[cvsChain],
         { shippingType: ShippingType.CVS, cvsChain },
         () => CVS_BOX_FEE,
+        target.enabledChannels,
       ),
     ),
   ].map((option) => (isFreeShipping ? { ...option, fee: 0 } : option));
@@ -399,8 +518,5 @@ export function quoteShipping(
     ),
     options,
     selected: selectOption(options, target),
-    missingProductItemIds: items
-      .filter((item) => !hasShippingInfo(item))
-      .flatMap((item) => item.productItemId ?? []),
   };
 }

@@ -11,10 +11,11 @@ import { AdminRefundService } from './admin.refund.service';
 import { AdminShipmentController } from './admin.shipment.controller';
 import { AdminShipmentService } from './admin.shipment.service';
 import { InvoiceModule } from '../../invoice/invoice.module';
+import { LogisticsModule } from '../../logistics/logistics.module';
 import { RefundModule } from '../../refund/refund.module';
 
 @Module({
-  imports: [RepositoryModule, RefundModule, InvoiceModule],
+  imports: [RepositoryModule, RefundModule, InvoiceModule, LogisticsModule],
   controllers: [
     AdminOrderController,
     AdminShipmentController,

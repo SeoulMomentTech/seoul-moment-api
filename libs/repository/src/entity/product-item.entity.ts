@@ -16,6 +16,7 @@ import { ProductVariantEntity } from './product-variant.entity';
 import { ProductEntity } from './product.entity';
 import { UserProductLikeEntity } from './user-product-like.entity';
 import { UserRecentEntity } from './user.recent.entity';
+import { LogisticsChannel } from '../enum/logistics.enum';
 import { ProductItemStatus, ShipFrom } from '../enum/product.enum';
 
 @Entity('product_item')
@@ -118,6 +119,14 @@ export class ProductItemEntity extends CommonEntity {
     comment: '포장 크기 (cm, 올림)',
   })
   packageHeightCm: number | null;
+
+  @Column('jsonb', {
+    name: 'blocked_channels',
+    nullable: true,
+    comment:
+      '이 상품을 보낼 수 없는 배송 채널 (LogisticsChannel[]). NULL 이면 모두 가능',
+  })
+  blockedChannels: LogisticsChannel[] | null;
 
   @Column('boolean', {
     default: false,

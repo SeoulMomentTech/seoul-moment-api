@@ -346,7 +346,8 @@ export class OrderRepositoryService {
            WHERE oi.order_id = o.id AND oi.product_name_snapshot ILIKE :kw)
          OR EXISTS (
            SELECT 1 FROM payment p
-           WHERE p.order_id = o.id AND p.merchant_trade_no ILIKE :kw))`,
+           WHERE p.order_id = o.id
+             AND (p.merchant_trade_no ILIKE :kw OR p.pg_transaction_id ILIKE :kw)))`,
         { kw: `%${query.keyword.replace(/[%_\\]/g, '\\$&')}%` },
       );
     }
@@ -520,6 +521,25 @@ export class OrderRepositoryService {
       relations: { shipping: true },
       order: { id: 'ASC' },
     });
+  }
+
+  async findWithItemsByIds(ids: number[]): Promise<OrderEntity[]> {
+    return this.orderRepository.find({
+      where: { id: In(ids) },
+      relations: { shipping: true, items: true },
+      order: { id: 'ASC', items: { id: 'ASC' } },
+    });
+  }
+
+  /** 편의점 매장 재지정. 받는 분은 그대로 두고 매장만 바꾼다 */
+  async updateCvsStore(
+    orderId: number,
+    fields: Pick<
+      OrderShippingEntity,
+      'cvsStoreId' | 'cvsStoreName' | 'cvsStoreAddress' | 'cvsStoreTelephone'
+    > & { cvsOutside: boolean },
+  ) {
+    return this.orderShippingRepository.update({ orderId }, fields);
   }
 
   /** 배송 완료가 아니면 수령 시각을 비운다 (단계를 되돌린 경우) */

@@ -1,7 +1,6 @@
 import { CartItemEntity } from '@app/repository/entity/cart-item.entity';
 import { ShippingPolicyEntity } from '@app/repository/entity/shipping-policy.entity';
 import { ShippingRemoteAreaEntity } from '@app/repository/entity/shipping-remote-area.entity';
-import { ShippingType } from '@app/repository/enum/order.enum';
 import {
   ProductItemStatus,
   ProductVariantStatus,
@@ -14,7 +13,9 @@ import {
   ShippingOption,
   ShippingTarget,
   ShippingUnavailableReason,
+  findTargetProblem,
   quoteShipping,
+  toProductItemIds,
 } from '../../shipping/shipping-quote';
 
 /**
@@ -83,6 +84,7 @@ export class CartLineAmountDto {
       sizeCm: sides.every((side) => !!side)
         ? (sides.sort((a, b) => b - a) as [number, number, number])
         : null,
+      blockedChannels: item?.blockedChannels ?? null,
     };
   }
 }
@@ -118,7 +120,8 @@ export class CartAmountDto {
   shippingOptions: ShippingOption[] = [];
   /** 고른 방법으로 보낼 수 없는 이유. 보낼 수 있으면 null */
   shippingUnavailableReason: ShippingUnavailableReason | null = null;
-  missingProductItemIds: number[] = [];
+  /** 위 이유를 만든 상품 */
+  shippingUnavailableProductItemIds: number[] = [];
   freeShippingThreshold: number;
   amountToFreeShipping: number;
   isRemoteIsland: boolean;
@@ -160,9 +163,9 @@ export class CartAmountDto {
   }
 }
 
-/** 배송지를 모를 때(장바구니) — 본섬 주소배송으로 예상한다 */
+/** 배송지를 모를 때(장바구니) — 본섬 기준으로 예상한다 */
 const DEFAULT_TARGET: ShippingTarget = {
-  shippingType: ShippingType.HOME,
+  shippingType: null,
   postZone: PostZone.MAIN,
   cvsChain: null,
   isRemoteStore: false,
@@ -281,7 +284,7 @@ export class CartAmountCalculator {
       isRemoteIsland,
     );
 
-    return CartAmountDto.from(
+    const dto = CartAmountDto.from(
       totalProductAmount,
       shippingFee,
       policy.freeShippingThreshold,
@@ -289,6 +292,18 @@ export class CartAmountCalculator {
       policy.calculateInternationalDiscount(totalProductAmount),
       policy.findNextDiscountTier(totalProductAmount),
     );
+    const problem = findTargetProblem(this.toShippingItems(lines), target);
+
+    return Object.assign(dto, {
+      shippingUnavailableReason: problem?.reason ?? null,
+      shippingUnavailableProductItemIds: toProductItemIds(problem?.items ?? []),
+    });
+  }
+
+  private toShippingItems(lines: CartLineAmountDto[]): ShippingItem[] {
+    return lines
+      .filter((line) => line.isAvailable)
+      .map((line) => line.toShippingItem());
   }
 
   private calculateBoxAmount(
@@ -300,7 +315,7 @@ export class CartAmountCalculator {
   ): CartAmountDto {
     const threshold = policy.getActiveFreeThreshold();
     const quote = quoteShipping(
-      lines.filter((line) => line.isAvailable).map((l) => l.toShippingItem()),
+      this.toShippingItems(lines),
       policy,
       target,
       policy.freeShippingEnabled && policy.isFreeShipping(totalProductAmount),
@@ -321,7 +336,7 @@ export class CartAmountCalculator {
       boxCount: quote.selected.boxCount,
       shippingOptions: quote.options,
       shippingUnavailableReason: quote.selected.unavailableReason,
-      missingProductItemIds: quote.missingProductItemIds,
+      shippingUnavailableProductItemIds: quote.selected.blockedProductItemIds,
     });
   }
 }

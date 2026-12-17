@@ -1,17 +1,21 @@
 import { CacheModule } from '@app/cache/cache.module';
+import { ExternalEcpayModule } from '@app/external/ecpay/ecpay.module';
+import { RepositoryModule } from '@app/repository/repository.module';
 import { Module } from '@nestjs/common';
 
 import { CvsStoreService } from './cvs-store.service';
 import { LogisticsController } from './logistics.controller';
+import { ParcelLogisticsService } from './parcel-logistics.service';
+import { ParcelProgressService } from './parcel-progress.service';
 
 /**
- * 물류 (ECPay). 지금은 편의점 픽업 매장 선택까지다.
- * 출고 시점의 운송장 생성(Express/Create)·라벨 출력은 관리자 주문 화면과 함께 붙인다.
+ * 물류 (ECPay). 편의점 매장 선택과, 관리자 화면·상태 알림이 같이 쓰는 박스 규칙.
+ * 접수·출력은 admin/logistics 에 있다.
  */
 @Module({
-  imports: [CacheModule],
+  imports: [CacheModule, RepositoryModule, ExternalEcpayModule],
   controllers: [LogisticsController],
-  providers: [CvsStoreService],
-  exports: [CvsStoreService],
+  providers: [CvsStoreService, ParcelProgressService, ParcelLogisticsService],
+  exports: [CvsStoreService, ParcelProgressService, ParcelLogisticsService],
 })
 export class LogisticsModule {}

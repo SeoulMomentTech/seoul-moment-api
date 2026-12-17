@@ -71,6 +71,7 @@ const getConfig = (): ConfigImpl => ({
     process.env.LINE_PAY_API_URL || 'https://sandbox-api-pay.line.me',
   PAYMENT_CALLBACK_BASE_URL:
     process.env.PAYMENT_CALLBACK_BASE_URL || 'http://localhost',
+  ADMIN_BASE_URL: process.env.ADMIN_BASE_URL || 'http://admin.test',
   STOREFRONT_BASE_URL:
     process.env.STOREFRONT_BASE_URL || 'http://storefront.test',
   ALLOW_LOCALHOST_RETURN_URL: true,
@@ -92,6 +93,12 @@ const getConfig = (): ConfigImpl => ({
     process.env.ECPAY_LOGISTICS_HASH_KEY || 'XBERn1YOvpM9nfZc',
   ECPAY_LOGISTICS_HASH_IV:
     process.env.ECPAY_LOGISTICS_HASH_IV || 'h1ONHk4P4yqbl5LK',
+  ECPAY_LOGISTICS_B2C_MERCHANT_ID:
+    process.env.ECPAY_LOGISTICS_B2C_MERCHANT_ID || '2000132',
+  ECPAY_LOGISTICS_B2C_HASH_KEY:
+    process.env.ECPAY_LOGISTICS_B2C_HASH_KEY || '5294y06JbISpM5x9',
+  ECPAY_LOGISTICS_B2C_HASH_IV:
+    process.env.ECPAY_LOGISTICS_B2C_HASH_IV || 'v77hoKGq4kWxNNIS',
   ECPAY_LOGISTICS_URL:
     process.env.ECPAY_LOGISTICS_URL || 'https://logistics-stage.ecpay.com.tw',
   ECPAY_LOGISTICS_TYPE: process.env.ECPAY_LOGISTICS_TYPE || 'C2C',

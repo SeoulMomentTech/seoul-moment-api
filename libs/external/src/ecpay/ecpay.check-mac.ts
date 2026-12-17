@@ -3,12 +3,13 @@ import { createHash, timingSafeEqual } from 'crypto';
 type EcpayParams = Record<string, string | number>;
 
 /**
- * ECPay CheckMacValue (SHA256, EncryptType=1). developers.ecpay.com.tw/2902
+ * ECPay CheckMacValue. 결제는 SHA256(EncryptType=1, developers.ecpay.com.tw/2902),
+ * 물류는 MD5(7424)이고 나머지 절차는 같다
  *
  * 1. CheckMacValue 를 뺀 파라미터를 키 이름 A→Z 로 정렬해 key=value 를 & 로 잇는다
  * 2. 앞에 HashKey=…&, 뒤에 &HashIV=… 를 붙인다
  * 3. 문자열 전체를 URL 인코딩(.NET 방식)한 뒤 소문자로 바꾼다
- * 4. SHA256 → 대문자
+ * 4. 해시 → 대문자
  *
  * 콜백 검증도 같은 함수로 한다. 받은 필드 전부(모르는 필드 포함)로 계산해야 맞는다.
  */
@@ -16,6 +17,7 @@ export function generateCheckMacValue(
   params: EcpayParams,
   hashKey: string,
   hashIV: string,
+  algorithm: 'sha256' | 'md5' = 'sha256',
 ): string {
   const query = Object.keys(params)
     .filter((key) => key !== 'CheckMacValue')
@@ -25,7 +27,7 @@ export function generateCheckMacValue(
 
   const raw = `HashKey=${hashKey}&${query}&HashIV=${hashIV}`;
 
-  return createHash('sha256')
+  return createHash(algorithm)
     .update(ecpayUrlEncode(raw).toLowerCase())
     .digest('hex')
     .toUpperCase();
@@ -35,9 +37,10 @@ export function verifyCheckMacValue(
   params: EcpayParams,
   hashKey: string,
   hashIV: string,
+  algorithm: 'sha256' | 'md5' = 'sha256',
 ): boolean {
   const received = String(params.CheckMacValue ?? '').toUpperCase();
-  const expected = generateCheckMacValue(params, hashKey, hashIV);
+  const expected = generateCheckMacValue(params, hashKey, hashIV, algorithm);
 
   if (received.length !== expected.length) {
     return false;

@@ -862,6 +862,11 @@ export class ProductRepositoryService implements OnModuleInit {
     });
   }
 
+  /** 배송 채널 제한만 필요할 때. 지운 상품은 빠진다 */
+  async findProductItemsByIds(ids: number[]): Promise<ProductItemEntity[]> {
+    return this.productItemRepository.findBy({ id: In(ids) });
+  }
+
   async updateProductItem(
     entity: UpdateProductItemDto,
   ): Promise<ProductItemEntity> {

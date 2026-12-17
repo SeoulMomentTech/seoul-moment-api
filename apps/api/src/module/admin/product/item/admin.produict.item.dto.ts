@@ -1,6 +1,7 @@
 import { OptionValueDto } from '@app/repository/dto/option.dto';
 import { ProductItemEntity } from '@app/repository/entity/product-item.entity';
 import { ProductVariantEntity } from '@app/repository/entity/product-variant.entity';
+import { LogisticsChannel } from '@app/repository/enum/logistics.enum';
 import { ShipFrom } from '@app/repository/enum/product.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { plainToInstance, Type } from 'class-transformer';
@@ -100,7 +101,21 @@ export class AdminProductDispatchInfo {
   @IsOptional()
   packageHeightCm?: number | null;
 
-  /** 여섯 값과 출고처만 뽑는다. 보내지 않은 필드는 undefined 라 저장할 때 건너뛴다 */
+  @ApiPropertyOptional({
+    description:
+      '이 상품을 보낼 수 없는 배송 채널. 빈 배열·null 이면 모두 가능 (기본). ' +
+      '켜진 채널이 전부 막힌 편의점 브랜드는 고객이 고를 수 없고, 관리자 접수도 막힌다',
+    enum: LogisticsChannel,
+    isArray: true,
+    example: [LogisticsChannel.UNIMARTC2C],
+    nullable: true,
+  })
+  @IsArray()
+  @IsEnum(LogisticsChannel, { each: true })
+  @IsOptional()
+  blockedChannels?: LogisticsChannel[] | null;
+
+  /** 출고·포장 값만 뽑는다. 보내지 않은 필드는 undefined 라 저장할 때 건너뛴다 */
   static pick(source: AdminProductDispatchInfo): AdminProductDispatchInfo {
     return {
       shipFrom: source.shipFrom,
@@ -110,6 +125,7 @@ export class AdminProductDispatchInfo {
       packageLengthCm: source.packageLengthCm,
       packageWidthCm: source.packageWidthCm,
       packageHeightCm: source.packageHeightCm,
+      blockedChannels: source.blockedChannels,
     };
   }
 }

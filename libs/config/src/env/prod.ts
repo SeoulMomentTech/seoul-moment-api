@@ -66,6 +66,7 @@ const getConfig = (): ConfigImpl => ({
   LINE_PAY_API_URL: process.env.LINE_PAY_API_URL || 'https://api-pay.line.me',
   PAYMENT_CALLBACK_BASE_URL:
     process.env.PAYMENT_CALLBACK_BASE_URL || 'https://api.seoulmoment.com.tw',
+  ADMIN_BASE_URL: process.env.ADMIN_BASE_URL || '',
   STOREFRONT_BASE_URL:
     process.env.STOREFRONT_BASE_URL || 'https://seoulmoment.com.tw',
   ALLOW_LOCALHOST_RETURN_URL: false,
@@ -91,6 +92,10 @@ const getConfig = (): ConfigImpl => ({
     process.env.ECPAY_LOGISTICS_HASH_KEY || process.env.ECPAY_HASH_KEY || '',
   ECPAY_LOGISTICS_HASH_IV:
     process.env.ECPAY_LOGISTICS_HASH_IV || process.env.ECPAY_HASH_IV || '',
+  ECPAY_LOGISTICS_B2C_MERCHANT_ID:
+    process.env.ECPAY_LOGISTICS_B2C_MERCHANT_ID || '',
+  ECPAY_LOGISTICS_B2C_HASH_KEY: process.env.ECPAY_LOGISTICS_B2C_HASH_KEY || '',
+  ECPAY_LOGISTICS_B2C_HASH_IV: process.env.ECPAY_LOGISTICS_B2C_HASH_IV || '',
   ECPAY_LOGISTICS_URL:
     process.env.ECPAY_LOGISTICS_URL || 'https://logistics.ecpay.com.tw',
   ECPAY_LOGISTICS_TYPE: process.env.ECPAY_LOGISTICS_TYPE || 'C2C',

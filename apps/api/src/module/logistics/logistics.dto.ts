@@ -1,3 +1,8 @@
+import {
+  LogisticsChannel,
+  LogisticsOrderStatus,
+  ParcelRegisterFailure,
+} from '@app/repository/enum/logistics.enum';
 import { CvsChain } from '@app/repository/enum/order.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
@@ -55,4 +60,108 @@ export interface CvsMapState {
   chain: CvsChain;
   logisticsSubType: string;
   returnUrl: string | null;
+}
+
+export class ParcelChannelResponse {
+  @ApiProperty({ enum: LogisticsChannel })
+  channel: LogisticsChannel;
+
+  @ApiProperty({ description: '이 방식으로 접수할 수 있는지', example: true })
+  isAvailable: boolean;
+
+  @ApiPropertyOptional({
+    description: '접수할 수 없는 이유',
+    enum: ParcelRegisterFailure,
+    nullable: true,
+  })
+  unavailableReason: ParcelRegisterFailure | null;
+
+  @ApiPropertyOptional({
+    description: '이 채널의 분실 보상 한도 (NT$). 설정하지 않았으면 null',
+    nullable: true,
+    example: 4000,
+  })
+  compensationLimit: number | null;
+
+  @ApiProperty({
+    description:
+      '보상 한도를 넘는 금액 (NT$). 0 보다 크면 경고를 띄운다. 접수를 막지는 않는다',
+    example: 0,
+  })
+  exceededAmount: number;
+}
+
+export class ParcelRegistrationResponse {
+  @ApiProperty({ enum: LogisticsChannel })
+  channel: LogisticsChannel;
+
+  @ApiProperty({
+    description:
+      'REQUESTED 결과 확인 전(다시 접수하면 조회부터 한다) / CREATED 접수됨 / FAILED 거절됨 / CANCELED 취소함',
+    enum: LogisticsOrderStatus,
+  })
+  status: LogisticsOrderStatus;
+
+  @ApiProperty({ description: '우리 물류 거래번호' })
+  merchantTradeNo: string;
+
+  @ApiPropertyOptional({
+    description: 'ECPay 물류 거래번호 (AllPayLogisticsID)',
+    nullable: true,
+  })
+  logisticsId: string | null;
+
+  @ApiPropertyOptional({
+    description: '접수한 수령 매장 ID',
+    nullable: true,
+  })
+  receiverStoreId: string | null;
+
+  @ApiPropertyOptional({
+    description: 'ECPay 가 거절한 이유 (중국어 원문)',
+    nullable: true,
+  })
+  failureMessage: string | null;
+
+  @ApiProperty({ description: '접수 시점 발송인 이름' })
+  senderName: string;
+
+  @ApiProperty()
+  requestedAt: Date;
+}
+
+export class ParcelLogisticsResponse {
+  @ApiProperty({ example: 12 })
+  parcelId: number;
+
+  @ApiProperty({
+    description: '박스에 담긴 상품 금액 합 (NT$). 분실 보상·신고 기준이다',
+    example: 1200,
+  })
+  goodsAmount: number;
+
+  @ApiPropertyOptional({
+    description: '박스 무게 합 (g). 주문 때 무게가 없던 상품이 있으면 null',
+    nullable: true,
+    example: 850,
+  })
+  weightG: number | null;
+
+  @ApiPropertyOptional({
+    description: '마지막 접수 기록. 접수한 적이 없으면 null',
+    type: ParcelRegistrationResponse,
+    nullable: true,
+  })
+  registration: ParcelRegistrationResponse | null;
+
+  @ApiProperty({
+    description:
+      '고객이 고른 수령 방법에 맞는 채널들. Hi-Life 는 자동 접수가 없어 빈 배열',
+    type: [ParcelChannelResponse],
+  })
+  channels: ParcelChannelResponse[];
+
+  static of(fields: ParcelLogisticsResponse): ParcelLogisticsResponse {
+    return plainToInstance(this, fields);
+  }
 }

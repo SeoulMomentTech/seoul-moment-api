@@ -84,6 +84,8 @@ export interface ConfigImpl {
   PAYMENT_CALLBACK_BASE_URL: string;
   /** 결제 결과 페이지가 있는 프론트 주소. 비우면 서버가 간단한 결과 페이지를 그린다 */
   STOREFRONT_BASE_URL: string;
+  /** 관리자 화면 주소. 편의점 매장 재지정 때 전자지도에서 돌아온다. 비우면 토큰만 보여준다 */
+  ADMIN_BASE_URL: string;
   /** 편의점 전자지도 returnUrl 로 localhost·127.0.0.1(포트 무관)도 받는다. 프론트 로컬 개발용 — 운영은 false */
   ALLOW_LOCALHOST_RETURN_URL: boolean;
   /** 결제 오픈 전 구매(주문서·주문 생성·결제 시작)를 허용할 회원 이메일(DB 에 저장된 그대로, 대소문자까지 일치). 비우면 모두 허용 */
@@ -96,12 +98,16 @@ export interface ConfigImpl {
   ECPAY_INVOICE_HASH_IV: string;
   /** 전자발표 호스트 (einvoice-stage / einvoice) */
   ECPAY_INVOICE_URL: string;
-  // ECPay 물류 (편의점 픽업). 테스트 상점은 B2C·C2C 가 다르다
+  // ECPay 물류. 편의점 C2C 접수와 전자지도에 쓴다
   ECPAY_LOGISTICS_MERCHANT_ID: string;
   ECPAY_LOGISTICS_HASH_KEY: string;
   ECPAY_LOGISTICS_HASH_IV: string;
+  /** B2C(大宗寄倉)·우체국 접수용 상점. 비우면 위의 C2C 상점을 같이 쓴다 */
+  ECPAY_LOGISTICS_B2C_MERCHANT_ID: string;
+  ECPAY_LOGISTICS_B2C_HASH_KEY: string;
+  ECPAY_LOGISTICS_B2C_HASH_IV: string;
   /** 물류 호스트 (logistics-stage / logistics) */
   ECPAY_LOGISTICS_URL: string;
-  /** 'C2C'(店到店, 판매자가 매장에 맡김) 또는 'B2C'(大宗寄倉, 물류센터 납품). 상점 하나는 한쪽만 쓴다 */
+  /** 관리자가 채널을 정하기 전의 기본값이자 둘 다 켰을 때 전자지도가 먼저 쓰는 쪽. 'C2C' 또는 'B2C' */
   ECPAY_LOGISTICS_TYPE: string;
 }

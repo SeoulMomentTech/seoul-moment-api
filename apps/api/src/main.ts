@@ -30,6 +30,7 @@ import { AdminBrandPromotionSectionModule } from './module/admin/brand/promotion
 import { AdminCategoryModule } from './module/admin/category/admin.category.module';
 import { AdminHomeModule } from './module/admin/home/admin.home.module';
 import { AdminImageModule } from './module/admin/image/admin.image.module';
+import { AdminLogisticsModule } from './module/admin/logistics/admin.logistics.module';
 import { AdminMemberModule } from './module/admin/member/admin.member.module';
 import { AdminNewsModule } from './module/admin/news/admin.news.module';
 import { AdminOrderModule } from './module/admin/order/admin.order.module';
@@ -103,6 +104,7 @@ async function bootstrap() {
       AdminProductModule,
       AdminProductItemModule,
       AdminShippingModule,
+      AdminLogisticsModule,
       AdminOrderModule,
       AdminUserModule,
       AdminPromotionModule,

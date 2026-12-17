@@ -35,6 +35,7 @@ import {
   PostAdminOrderDeliveryStageRequest,
   PostAdminOrderPurchaseRequest,
 } from './admin.order.dto';
+import { ParcelLogisticsService } from '../../logistics/parcel-logistics.service';
 
 /** 날짜 경계는 모두 대만 현지 기준이다 (명세 v6 §9A.2) */
 const TZ = 'Asia/Taipei';
@@ -47,6 +48,7 @@ export class AdminOrderService {
     private readonly shipmentRepositoryService: ShipmentRepositoryService,
     private readonly refundRepositoryService: RefundRepositoryService,
     private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
+    private readonly parcelLogisticsService: ParcelLogisticsService,
   ) {}
 
   async getSummary(): Promise<GetAdminOrderSummaryResponse> {
@@ -129,13 +131,17 @@ export class AdminOrderService {
     const parcelEvents = await this.orderParcelRepositoryService.findEvents(
       parcels.map((parcel) => parcel.id),
     );
+    const parcelLogistics = await this.parcelLogisticsService.describe(
+      [order],
+      parcels,
+    );
 
     return GetAdminOrderDetailResponse.from(
       order,
       payments,
       new Date(),
       language,
-      { shipments, events, refunds, parcels, parcelEvents },
+      { shipments, events, refunds, parcels, parcelEvents, parcelLogistics },
     );
   }
 

@@ -99,11 +99,19 @@ export class GetOrderPaymentResponse {
 export class GetAdminPaymentAttemptResponse extends GetOrderPaymentResponse {
   @ApiPropertyOptional({
     description:
-      'PG 에 보낸 거래번호 (ECPay MerchantTradeNo · LINE Pay orderId)',
+      '우리가 만들어 PG 에 보낸 거래번호 (ECPay MerchantTradeNo · LINE Pay orderId)',
     example: 'SM2612144820395716',
     nullable: true,
   })
   merchantTradeNo: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'PG 가 만든 거래번호 (ECPay TradeNo · LINE Pay transactionId). PG 관리 화면의 번호다. 결제가 끝나기 전이면 null',
+    example: '2612171430256789',
+    nullable: true,
+  })
+  pgTransactionId: string | null;
 
   @ApiPropertyOptional({ description: '결제를 시작한 시각', nullable: true })
   requestedAt: Date | null;
@@ -119,6 +127,7 @@ export class GetAdminPaymentAttemptResponse extends GetOrderPaymentResponse {
     return {
       ...GetOrderPaymentResponse.from(payment),
       merchantTradeNo: payment.merchantTradeNo ?? null,
+      pgTransactionId: payment.pgTransactionId ?? null,
       requestedAt: payment.requestedAt ?? null,
       failureMessage: payment.failureMessage ?? null,
     };

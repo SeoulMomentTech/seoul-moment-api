@@ -2,7 +2,10 @@ import { CacheService } from '@app/cache/cache.service';
 import { ServiceErrorCode } from '@app/common/exception/dto/exception.dto';
 import { ServiceError } from '@app/common/exception/service.error';
 import { Configuration } from '@app/config/configuration';
-import { CvsChain } from '@app/repository/enum/order.enum';
+import { ExternalEcpayLogisticsService } from '@app/external/ecpay/ecpay-logistics.service';
+import { CvsChain, ShippingType } from '@app/repository/enum/order.enum';
+import { getChannelsOf } from '@app/repository/helper/logistics.helper';
+import { LogisticsRepositoryService } from '@app/repository/service/logistics.repository.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 
@@ -35,7 +38,11 @@ export interface CvsMapReply {
 export class CvsStoreService {
   private readonly logger = new Logger(CvsStoreService.name);
 
-  constructor(private readonly cacheService: CacheService) {}
+  constructor(
+    private readonly cacheService: CacheService,
+    private readonly logisticsRepositoryService: LogisticsRepositoryService,
+    private readonly ecpayLogisticsService: ExternalEcpayLogisticsService,
+  ) {}
 
   async renderMapPage(
     chain: CvsChain,
@@ -53,7 +60,7 @@ export class CvsStoreService {
     const nonce = randomBytes(10).toString('hex');
     const state: CvsMapState = {
       chain,
-      logisticsSubType: toSubType(chain),
+      logisticsSubType: await this.resolveSubType(chain),
       returnUrl: this.safeReturnUrl(returnUrl),
     };
 
@@ -66,7 +73,9 @@ export class CvsStoreService {
     return renderAutoSubmitPage({
       action: `${config.ECPAY_LOGISTICS_URL}/Express/map`,
       fields: {
-        MerchantID: config.ECPAY_LOGISTICS_MERCHANT_ID,
+        MerchantID: this.ecpayLogisticsService.getMerchantId(
+          state.logisticsSubType,
+        ),
         LogisticsType: 'CVS',
         LogisticsSubType: state.logisticsSubType,
         IsCollection: 'N',
@@ -75,6 +84,32 @@ export class CvsStoreService {
         Device: isMobile(userAgent) ? '1' : '0',
       },
     });
+  }
+
+  /** 켜 둔 채널 중 하나로 지도를 연다. 둘 다 켰으면 ECPAY_LOGISTICS_TYPE 쪽 */
+  private async resolveSubType(chain: CvsChain): Promise<string> {
+    const preferred = toSubType(chain);
+    const channels = getChannelsOf(ShippingType.CVS, chain);
+
+    if (!channels) {
+      return preferred;
+    }
+
+    const setting = await this.logisticsRepositoryService.getSetting();
+    const enabled = channels.filter((channel) =>
+      setting.getEnabledChannels().includes(channel),
+    );
+
+    if (enabled.length === 0) {
+      throw new ServiceError(
+        `CVS chain ${chain} is turned off`,
+        ServiceErrorCode.BAD_REQUEST,
+      );
+    }
+
+    return (
+      enabled.find((channel) => String(channel) === preferred) ?? enabled[0]
+    );
   }
 
   /** ECPay 전자지도가 브라우저로 돌려보낸 매장. 보관하고 주문서로 돌려보낸다 */
@@ -158,7 +193,7 @@ export class CvsStoreService {
   }
 
   /**
-   * 열린 리다이렉트를 막는다. 프론트 주소로 시작하는 URL 만 받는다.
+   * 열린 리다이렉트를 막는다. 고객 화면·관리자 화면 주소로 시작하는 URL 만 받는다.
    * ALLOW_LOCALHOST_RETURN_URL 이면 로컬 프론트(localhost·127.0.0.1, 포트 무관)도 받는다.
    */
   private safeReturnUrl(returnUrl: unknown): string | null {
@@ -173,19 +208,15 @@ export class CvsStoreService {
       return returnUrl;
     }
 
-    if (!config.STOREFRONT_BASE_URL) {
-      return null;
-    }
+    const isAllowed = [config.STOREFRONT_BASE_URL, config.ADMIN_BASE_URL]
+      .filter(Boolean)
+      .map((base) => base.replace(/\/+$/, ''))
+      .some((base) => returnUrl === base || returnUrl.startsWith(`${base}/`));
 
-    const base = config.STOREFRONT_BASE_URL.replace(/\/+$/, '');
-
-    return returnUrl === base || returnUrl.startsWith(`${base}/`)
-      ? returnUrl
-      : null;
+    return isAllowed ? returnUrl : null;
   }
 }
 
-/** C2C 면 UNIMARTC2C 처럼 접미사가 붙는다. 상점 하나는 B2C·C2C 중 한쪽만 쓸 수 있다 */
 interface StoreFields {
   ExtraData: string;
   CVSStoreID: string;
@@ -229,6 +260,7 @@ function toStoreFields(body: unknown): StoreFields | null {
   return valid ? fields : null;
 }
 
+/** C2C 면 UNIMARTC2C 처럼 접미사가 붙는다 */
 export function toSubType(chain: CvsChain): string {
   const type = Configuration.getConfig().ECPAY_LOGISTICS_TYPE;
 

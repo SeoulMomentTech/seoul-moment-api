@@ -53,6 +53,29 @@ describe('결제 순수 함수', () => {
       );
     });
 
+    it('물류는 MD5 — ECPay 문서 예제와 같은 값을 만든다', () => {
+      expect(
+        generateCheckMacValue(
+          {
+            MerchantID: '2000933',
+            MerchantTradeNo: 'A20130312153023',
+            MerchantTradeDate: '2013/03/12 15:30:23',
+            LogisticsType: 'CVS',
+            LogisticsSubType: 'FAMIC2C',
+            GoodsAmount: '1000',
+            IsCollection: 'N',
+            ServerReplyURL: 'https://www.ecpay.com.tw/ServerReplyURL',
+            SenderName: '寄件者姓名',
+            ReceiverName: '收件者姓名',
+            ReceiverStoreID: '001779',
+          },
+          'XBERn1YOvpM9nfZc',
+          'h1ONHk4P4yqbl5LK',
+          'md5',
+        ),
+      ).toBe('692FD6E2CDB539CCDB7206C76DC239AD');
+    });
+
     it('파라미터 순서와 상관없이 같은 값이다', () => {
       // Given
       const reversed = Object.fromEntries(Object.entries(docParams).reverse());

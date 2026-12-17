@@ -13,6 +13,7 @@ import {
   ShippingType,
 } from '@app/repository/enum/order.enum';
 import { CartRepositoryService } from '@app/repository/service/cart.repository.service';
+import { LogisticsRepositoryService } from '@app/repository/service/logistics.repository.service';
 import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { PaymentRepositoryService } from '@app/repository/service/payment.repository.service';
@@ -98,6 +99,7 @@ export class UserOrderService {
     private readonly refundRepositoryService: RefundRepositoryService,
     private readonly refundService: RefundService,
     private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
+    private readonly logisticsRepositoryService: LogisticsRepositoryService,
   ) {}
 
   /**
@@ -506,9 +508,10 @@ export class UserOrderService {
     lines: CartLineAmountDto[],
     area: ShippingArea,
   ): Promise<CartAmountDto> {
-    const [policy, remoteAreas] = await Promise.all([
+    const [policy, remoteAreas, logistics] = await Promise.all([
       this.shippingRepositoryService.getPolicy(),
       this.shippingRepositoryService.findActiveRemoteAreas(),
+      this.logisticsRepositoryService.getSetting(),
     ]);
 
     const isCvs = area.cvsOutside !== undefined;
@@ -528,6 +531,7 @@ export class UserOrderService {
         postZone: toPostZone(area.city ?? '', isRemoteAddress),
         cvsChain: toCvsChain(area.cvsLogisticsSubType),
         isRemoteStore,
+        enabledChannels: logistics.getEnabledChannels(),
       },
     );
   }
@@ -545,7 +549,7 @@ export class UserOrderService {
       ServiceErrorCode.CONFLICT,
       {
         shippingUnavailableReason: reason,
-        productItemIds: amount.missingProductItemIds,
+        productItemIds: amount.shippingUnavailableProductItemIds,
       },
     );
   }

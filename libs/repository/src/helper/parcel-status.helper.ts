@@ -63,6 +63,24 @@ const LABEL: Record<ParcelStatus, [string, string, string]> = {
   ],
 };
 
+/** 저절로 풀리지 않아 관리자가 봐야 하는 상태 */
+export const PROBLEM_PARCEL_STATUSES = [
+  ParcelStatus.PICKUP_EXPIRED,
+  ParcelStatus.DELIVERY_FAILED,
+  ParcelStatus.DELIVERY_REFUSED,
+  ParcelStatus.RETURN_IN_TRANSIT,
+  ParcelStatus.RETURNED_TO_HUB,
+  ParcelStatus.RETURN_READY_FOR_PICKUP,
+  ParcelStatus.RETURN_COMPLETED,
+  ParcelStatus.DELIVERY_DELAYED,
+  ParcelStatus.STORE_RESELECTION,
+  ParcelStatus.PACKAGE_OVERSIZED,
+  ParcelStatus.PACKAGE_LOST,
+  ParcelStatus.PACKAGE_DAMAGED,
+  ParcelStatus.DELIVERY_EXCEPTION,
+  ParcelStatus.LOGISTICS_CREATE_FAILED,
+];
+
 const LANGUAGES = [
   LanguageCode.KOREAN,
   LanguageCode.ENGLISH,

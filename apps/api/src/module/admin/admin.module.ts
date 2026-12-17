@@ -10,6 +10,7 @@ import { AdminBrandPromotionModule } from './brand/promotion/admin.brand.promoti
 import { AdminCategoryModule } from './category/admin.category.module';
 import { AdminHomeModule } from './home/admin.home.module';
 import { AdminImageModule } from './image/admin.image.module';
+import { AdminLogisticsModule } from './logistics/admin.logistics.module';
 import { AdminMemberModule } from './member/admin.member.module';
 import { AdminNewsModule } from './news/admin.news.module';
 import { AdminOrderModule } from './order/admin.order.module';
@@ -34,6 +35,7 @@ import { AdminUserModule } from './user/admin.user.module';
     AdminBrandPromotionModule,
     AdminPromotionModule,
     AdminShippingModule,
+    AdminLogisticsModule,
     AdminOrderModule,
   ],
   providers: [OneTimeTokenStrategy, RefreshTokenStrategy],

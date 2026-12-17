@@ -469,6 +469,8 @@ export class GetUserCartResponse extends ShippingFeeBreakdownResponse {
       koreaShippingFee: amount.koreaShippingFee,
       domesticShippingFee: amount.domesticShippingFee,
       shippingUnavailableReason: amount.shippingUnavailableReason,
+      shippingUnavailableProductItemIds:
+        amount.shippingUnavailableProductItemIds,
       remoteIslandFee,
       freeShippingThreshold: amount.freeShippingThreshold,
       amountToFreeShipping: amount.amountToFreeShipping,

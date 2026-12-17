@@ -392,6 +392,8 @@ export class PostUserOrderPreviewResponse extends ShippingFeeBreakdownResponse {
       koreaShippingFee: amount.koreaShippingFee,
       domesticShippingFee: amount.domesticShippingFee,
       shippingUnavailableReason: amount.shippingUnavailableReason,
+      shippingUnavailableProductItemIds:
+        amount.shippingUnavailableProductItemIds,
       shippingOptions: amount.shippingOptions,
       isRemoteIsland: amount.isRemoteIsland,
       isShippingEstimated,

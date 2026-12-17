@@ -4,6 +4,10 @@ import { In, Repository } from 'typeorm';
 
 import { OrderParcelEventEntity } from '../entity/order-parcel-event.entity';
 import { OrderParcelEntity } from '../entity/order-parcel.entity';
+import { OrderEntity } from '../entity/order.entity';
+import { ParcelRegistrationFilter } from '../enum/logistics.enum';
+import { DeliveryStage, OrderStatus } from '../enum/order.enum';
+import { PROBLEM_PARCEL_STATUSES } from '../helper/parcel-status.helper';
 
 /** order_parcel_event.message 칸 길이 */
 const EVENT_MESSAGE_MAX = 500;
@@ -40,6 +44,53 @@ export class OrderParcelRepositoryService {
       relations: { items: true },
       order: { id: 'ASC', items: { orderItemId: 'ASC' } },
     });
+  }
+
+  /** 관리자 배송 접수 화면 목록. 취소 접수된 주문의 접수 전 박스는 접수할 수 없어 빼 둔다 */
+  async findRegistrationPage(query: {
+    filter: ParcelRegistrationFilter;
+    deliveryStage?: DeliveryStage;
+    keyword?: string;
+    skip: number;
+    take: number;
+    ascending: boolean;
+  }): Promise<[OrderParcelEntity[], number]> {
+    const active = (statuses: string) => `EXISTS (
+      SELECT 1 FROM logistics_order lo
+      WHERE lo.parcel_id = p.id AND lo.delete_date IS NULL AND lo.status IN (${statuses}))`;
+    const conditions: Record<ParcelRegistrationFilter, string> = {
+      TO_REGISTER: `p.delivery_stage NOT IN (:...handedOver) AND o.cancellation_requested_at IS NULL AND NOT ${active(`'CREATED'`)}`,
+      REGISTERED: `p.delivery_stage NOT IN (:...handedOver) AND ${active(`'CREATED'`)}`,
+      PROBLEM: 'p.status IN (:...problems)',
+    };
+    const qb = this.parcelRepository
+      .createQueryBuilder('p')
+      .innerJoin(OrderEntity, 'o', 'o.id = p.order_id')
+      .leftJoinAndSelect('p.items', 'i')
+      .where('o.status = :paid', { paid: OrderStatus.PAID })
+      .andWhere(conditions[query.filter], {
+        handedOver: [DeliveryStage.LOCAL_DELIVERY, DeliveryStage.DELIVERED],
+        problems: PROBLEM_PARCEL_STATUSES,
+      });
+
+    if (query.deliveryStage) {
+      qb.andWhere('p.delivery_stage = :stage', { stage: query.deliveryStage });
+    }
+
+    if (query.keyword) {
+      qb.andWhere(
+        `(o.order_number ILIKE :kw OR p.tracking_no ILIKE :kw OR EXISTS (
+           SELECT 1 FROM order_shipping s
+           WHERE s.order_id = o.id AND s.recipient_name ILIKE :kw))`,
+        { kw: `%${query.keyword.replace(/[%_\\]/g, '\\$&')}%` },
+      );
+    }
+
+    return qb
+      .orderBy('p.id', query.ascending ? 'ASC' : 'DESC')
+      .skip(query.skip)
+      .take(query.take)
+      .getManyAndCount();
   }
 
   async update(

@@ -944,6 +944,7 @@ describe('주문서 — 전자발표 · 편의점 픽업 (E2E)', () => {
           unavailableReason: null,
           boxCount: 1,
           fee: 80,
+          blockedProductItemIds: [],
         },
         {
           shippingType: 'CVS',
@@ -952,6 +953,7 @@ describe('주문서 — 전자발표 · 편의점 픽업 (E2E)', () => {
           unavailableReason: null,
           boxCount: 1,
           fee: 70,
+          blockedProductItemIds: [],
         },
         {
           shippingType: 'CVS',
@@ -960,6 +962,7 @@ describe('주문서 — 전자발표 · 편의점 픽업 (E2E)', () => {
           unavailableReason: null,
           boxCount: 1,
           fee: 70,
+          blockedProductItemIds: [],
         },
       ]);
 
@@ -1043,6 +1046,46 @@ describe('주문서 — 전자발표 · 편의점 픽업 (E2E)', () => {
       const orders = await dataSource.query(`SELECT id FROM "order"`);
       expect(orders).toHaveLength(0);
     });
+
+    it.each([true, false])(
+      '이 방법으로 못 보내는 상품이 있으면 새 요금이든 옛 요금이든 409 (새 요금=%s)',
+      async (isNewFee) => {
+        // Given
+        if (!isNewFee) {
+          await dataSource.query(
+            `UPDATE shipping_policy SET box_fee_enabled = false`,
+          );
+        }
+
+        const { token } = await signUpAndLogin();
+        const variantId = await createReadyVariant(500, 'TAIWAN_WAREHOUSE');
+        const items = [{ productVariantId: variantId, quantity: 1 }];
+        const [{ id }] = await dataSource
+          .query(
+            `UPDATE product_item SET blocked_channels = '["POST"]'
+            WHERE id = (SELECT product_item_id FROM product_variant WHERE id = $1)
+            RETURNING id`,
+            [variantId],
+          )
+          .then(([rows]) => rows);
+
+        // When
+        const home = await preview(token, { items, city: '臺北市' });
+        const cvs = await preview(token, { items, shippingType: 'CVS' });
+        const order = await createOrder(token, {
+          items,
+          useDefaultShipping: true,
+        });
+
+        // Then
+        expect(home.body.data).toMatchObject({
+          shippingUnavailableReason: 'PRODUCT_RESTRICTED',
+          shippingUnavailableProductItemIds: [id],
+        });
+        expect(cvs.body.data.shippingUnavailableReason).toBeNull();
+        expect(order.status).toBe(409);
+      },
+    );
 
     it('NT$20,000 초과 단품은 편의점 주문이 409, 주소배송은 된다', async () => {
       // Given

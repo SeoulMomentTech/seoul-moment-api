@@ -46,6 +46,7 @@ import {
   Min,
 } from 'class-validator';
 
+import { ParcelLogisticsResponse } from '../../logistics/logistics.dto';
 import { GetAdminPaymentAttemptResponse } from '../../payment/payment.dto';
 import { GetUserOrderResponse } from '../../user/order/user.order.dto';
 import { ListFilterDto } from '../admin.dto';
@@ -76,7 +77,7 @@ export class GetAdminOrderListRequest extends ListFilterDto {
 
   @ApiPropertyOptional({
     description:
-      'ALL 전체 / WAITING 24시간 대기 중 / READY 발주 가능 / CANCEL_REQUESTED 취소 요청 / ORDERED 발주 완료. search 는 주문번호·받는 분·상품명',
+      'ALL 전체 / WAITING 24시간 대기 중 / READY 발주 가능 / CANCEL_REQUESTED 취소 요청 / ORDERED 발주 완료. search 는 주문번호·받는 분·상품명·결제 거래번호(우리 번호와 PG 번호 모두)',
     enum: AdminOrderChip,
     default: AdminOrderChip.ALL,
   })
@@ -286,6 +287,13 @@ export class GetAdminOrderDeliveryResponse {
     type: [GetAdminOrderParcelEventResponse],
   })
   parcelEvents: GetAdminOrderParcelEventResponse[];
+
+  @ApiProperty({
+    description:
+      '박스마다 상품 금액 · ECPay 접수 기록 · 쓸 수 있는 배송 채널과 보상 한도 경고. parcelId 로 order.parcels 와 잇는다',
+    type: [ParcelLogisticsResponse],
+  })
+  parcelLogistics: ParcelLogisticsResponse[];
 }
 
 export class GetAdminOrderCancellationResponse {
@@ -418,6 +426,7 @@ export class GetAdminOrderDetailResponse {
       refunds?: RefundEntity[];
       parcels?: OrderParcelEntity[];
       parcelEvents?: OrderParcelEventEntity[];
+      parcelLogistics?: ParcelLogisticsResponse[];
     } = {},
   ) {
     const { shipments = [], events = [], refunds = [], parcels = [] } = extra;
@@ -434,6 +443,7 @@ export class GetAdminOrderDetailResponse {
           extra.parcelEvents ?? [],
           language,
         ),
+        parcelLogistics: extra.parcelLogistics ?? [],
       },
       cancellation: this.toCancellation(order),
       ...this.toRefunds(order, refunds),

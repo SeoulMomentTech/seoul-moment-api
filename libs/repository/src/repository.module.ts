@@ -29,6 +29,8 @@ import { HomeBannerImageEntity } from './entity/home-banner-image.entity';
 import { HomeSectionImageEntity } from './entity/home-section-image.entity';
 import { HomeSectionEntity } from './entity/home-section.entity';
 import { LanguageEntity } from './entity/language.entity';
+import { LogisticsOrderEntity } from './entity/logistics-order.entity';
+import { LogisticsSettingEntity } from './entity/logistics-setting.entity';
 import { LookbookCommentEntity } from './entity/lookbook-comment.entity';
 import { LookbookEntity } from './entity/lookbook.entity';
 import { MultilingualTextEntity } from './entity/multilingual-text.entity';
@@ -88,6 +90,7 @@ import { CartRepositoryService } from './service/cart.repository.service';
 import { CategoryRepositoryService } from './service/category.repository.service';
 import { HomeRepositoryService } from './service/home.repository.service';
 import { LanguageRepositoryService } from './service/language.repository.service';
+import { LogisticsRepositoryService } from './service/logistics.repository.service';
 import { NewsRepositoryService } from './service/news.repository.service';
 import { OptionRepositoryService } from './service/option.repository.service';
 import { OrderParcelRepositoryService } from './service/order-parcel.repository.service';
@@ -171,6 +174,8 @@ import { UserRepositoryService } from './service/user.repository.service';
       OrderEntity,
       OrderItemEntity,
       OrderShippingEntity,
+      LogisticsSettingEntity,
+      LogisticsOrderEntity,
       OrderInvoiceEntity,
       OrderEventEntity,
       OrderParcelEntity,
@@ -210,6 +215,7 @@ import { UserRepositoryService } from './service/user.repository.service';
     CartRepositoryService,
     OrderRepositoryService,
     OrderParcelRepositoryService,
+    LogisticsRepositoryService,
     PaymentRepositoryService,
     ShippingRepositoryService,
     ShipmentRepositoryService,
@@ -240,6 +246,7 @@ import { UserRepositoryService } from './service/user.repository.service';
     CartRepositoryService,
     OrderRepositoryService,
     OrderParcelRepositoryService,
+    LogisticsRepositoryService,
     PaymentRepositoryService,
     ShippingRepositoryService,
     ShipmentRepositoryService,

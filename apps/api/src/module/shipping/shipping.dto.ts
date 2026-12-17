@@ -92,6 +92,14 @@ export class ShippingFeeBreakdownResponse {
     example: null,
   })
   shippingUnavailableReason: ShippingUnavailableReason | null;
+
+  @ApiProperty({
+    description:
+      '위 이유를 만든 상품 (productItemId). 따로 주문하거나 빼라고 안내할 때 쓴다. 상품 탓이 아니면 빈 배열',
+    example: [],
+    type: [Number],
+  })
+  shippingUnavailableProductItemIds: number[];
 }
 
 /** 수령 방법 하나의 박스 수와 배송비 */
@@ -112,7 +120,7 @@ export class GetShippingOptionResponse {
 
   @ApiProperty({
     description:
-      '고를 수 없는 이유. MISSING_PRODUCT_INFO 상품 정보 미입력 / OVER_SIZE·OVER_WEIGHT·OVER_AMOUNT 상품 1개가 크기·무게·박스당 NT$20,000 초과 / UNSUPPORTED_STORE 보내지 않는 편의점',
+      '고를 수 없는 이유. MISSING_PRODUCT_INFO 상품 정보 미입력 / OVER_SIZE·OVER_WEIGHT·OVER_AMOUNT 상품 1개가 크기·무게·박스당 NT$20,000 초과 / UNSUPPORTED_STORE 보내지 않는 편의점 / PRODUCT_RESTRICTED 이 방법으로 보낼 수 없는 상품이 있음',
     enum: ShippingUnavailableReason,
     nullable: true,
     example: null,
@@ -127,6 +135,13 @@ export class GetShippingOptionResponse {
     example: 140,
   })
   fee: number;
+
+  @ApiProperty({
+    description: '이 방법을 막은 상품 (productItemId). 없으면 빈 배열',
+    example: [],
+    type: [Number],
+  })
+  blockedProductItemIds: number[];
 }
 
 export class GetShippingPolicyResponse {

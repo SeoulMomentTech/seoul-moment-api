@@ -10,19 +10,13 @@ import {
 } from '@app/repository/enum/order.enum';
 import {
   getInitialParcelStatus,
-  getOrderStageFromParcels,
   getParcelStage,
-  getParcelsDeliveredAt,
   getUnassignedQuantity,
   isHandedOver,
 } from '@app/repository/helper/parcel-status.helper';
-import {
-  getOpenRefund,
-  getRefundedAmount,
-} from '@app/repository/helper/refund.helper';
+import { LogisticsRepositoryService } from '@app/repository/service/logistics.repository.service';
 import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
-import { RefundRepositoryService } from '@app/repository/service/refund.repository.service';
 import { Injectable } from '@nestjs/common';
 import { Transactional } from 'typeorm-transactional';
 
@@ -31,6 +25,7 @@ import {
   PostAdminOrderParcelRequest,
   PostAdminOrderParcelStatusRequest,
 } from './admin.parcel.dto';
+import { ParcelProgressService } from '../../logistics/parcel-progress.service';
 
 /** 박스를 고치는 작업은 모두 주문 행을 먼저 잠근다 (수량 초과·단계 계산이 겹치지 않게) */
 @Injectable()
@@ -38,7 +33,8 @@ export class AdminParcelService {
   constructor(
     private readonly orderRepositoryService: OrderRepositoryService,
     private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
-    private readonly refundRepositoryService: RefundRepositoryService,
+    private readonly parcelProgressService: ParcelProgressService,
+    private readonly logisticsRepositoryService: LogisticsRepositoryService,
   ) {}
 
   @Transactional()
@@ -79,7 +75,7 @@ export class AdminParcelService {
       OrderEventType.PARCEL_CREATED,
       dto.items.map((x) => `${x.orderItemId}×${x.quantity}`).join(', '),
     );
-    await this.refreshOrderStage(adminId, order);
+    await this.parcelProgressService.refreshOrderStage(adminId, order);
 
     return parcel.id;
   }
@@ -134,7 +130,9 @@ export class AdminParcelService {
   ): Promise<void> {
     const now = new Date();
     const deliveredAt = this.parseDeliveredAt(dto, now);
-    const { orders, parcels } = await this.lock([...new Set(dto.parcelIds)]);
+    const { orders, parcels } = await this.parcelProgressService.lock([
+      ...new Set(dto.parcelIds),
+    ]);
 
     await this.assertCanHandOver(dto.status, orders, parcels);
 
@@ -167,7 +165,7 @@ export class AdminParcelService {
     }
 
     for (const order of orders) {
-      await this.refreshOrderStage(adminId, order);
+      await this.parcelProgressService.refreshOrderStage(adminId, order);
     }
   }
 
@@ -191,7 +189,7 @@ export class AdminParcelService {
             isHandedOver(getParcelStage(status, parcel.deliveryStage)),
       );
 
-      if (crosses && (await this.isClosing(order))) {
+      if (crosses && (await this.parcelProgressService.isClosing(order))) {
         blocked.push(order.id);
       }
     }
@@ -203,22 +201,6 @@ export class AdminParcelService {
         { orderIds: blocked },
       );
     }
-  }
-
-  private async isClosing(order: OrderEntity): Promise<boolean> {
-    if (order.status !== OrderStatus.PAID || order.cancellationRequestedAt) {
-      return true;
-    }
-
-    const refunds = await this.refundRepositoryService.findAllByOrderId(
-      order.id,
-    );
-    const open = getOpenRefund(refunds);
-
-    // 일부만 돌려주는 환불이면 남은 상품은 보내야 한다
-    return (
-      !!open && getRefundedAmount(refunds) + open.amount >= order.totalAmount
-    );
   }
 
   /** 넘긴 시각은 배송 시작을 누를 때만 안다. 건너뛰고 수령 완료로 바꾸면 비워 둔다 */
@@ -284,7 +266,7 @@ export class AdminParcelService {
   ): Promise<void> {
     const {
       parcels: [parcel],
-    } = await this.lock([parcelId]);
+    } = await this.parcelProgressService.lock([parcelId]);
     const fields: Partial<Pick<OrderParcelEntity, 'carrier' | 'trackingNo'>> =
       {};
 
@@ -317,7 +299,7 @@ export class AdminParcelService {
     const {
       orders: [order],
       parcels: [parcel],
-    } = await this.lock([parcelId]);
+    } = await this.parcelProgressService.lock([parcelId]);
 
     if (isHandedOver(parcel.deliveryStage)) {
       throw new ServiceError(
@@ -326,71 +308,21 @@ export class AdminParcelService {
       );
     }
 
-    await this.orderParcelRepositoryService.remove(parcelId);
-    await this.saveOrderEvent(adminId, parcel, OrderEventType.PARCEL_DELETED);
-    await this.refreshOrderStage(adminId, order);
-  }
-
-  /** 주문을 잠근 뒤 박스를 다시 읽는다. 하나라도 없으면 404 */
-  private async lock(
-    parcelIds: number[],
-  ): Promise<{ orders: OrderEntity[]; parcels: OrderParcelEntity[] }> {
-    const found = await this.orderParcelRepositoryService.findByIds(parcelIds);
-    const orders = await this.orderRepositoryService.findByIdsForUpdate([
-      ...new Set(found.map((parcel) => parcel.orderId)),
+    const active = await this.logisticsRepositoryService.findActiveByParcelIds([
+      parcelId,
     ]);
-    const parcels =
-      await this.orderParcelRepositoryService.findByIds(parcelIds);
-    const missing = parcelIds.filter(
-      (id) => !parcels.some((parcel) => parcel.id === id),
-    );
 
-    if (missing.length > 0) {
+    // 접수를 남긴 채 지우면 ECPay 상태 알림이 갈 박스가 없어진다
+    if (active.length > 0) {
       throw new ServiceError(
-        `No exist parcel ID: ${missing.join(', ')}`,
-        ServiceErrorCode.NOT_FOUND_DATA,
+        `Parcel ${parcelId} is registered with the carrier. Cancel the registration first`,
+        ServiceErrorCode.CONFLICT,
       );
     }
 
-    return { orders, parcels };
-  }
-
-  /** 주문의 배송 단계와 수령 시각을 박스에 맞춘다. 주문 수령 시각은 마지막 박스의 것이다 */
-  private async refreshOrderStage(adminId: number, order: OrderEntity) {
-    const [items, parcels] = await Promise.all([
-      this.orderRepositoryService.findItemsByOrderId(order.id),
-      this.orderParcelRepositoryService.findByOrderIds([order.id]),
-    ]);
-
-    if (order.status !== OrderStatus.PAID || parcels.length === 0) {
-      return;
-    }
-
-    const stage = getOrderStageFromParcels(order.deliveryStage, items, parcels);
-    const deliveredAt =
-      stage === DeliveryStage.DELIVERED ? getParcelsDeliveredAt(parcels) : null;
-
-    if (
-      stage === order.deliveryStage &&
-      deliveredAt?.getTime() === order.deliveredAt?.getTime()
-    ) {
-      return;
-    }
-
-    await this.orderRepositoryService.updateDeliveryStage(
-      [order.id],
-      stage,
-      deliveredAt,
-    );
-    await this.orderRepositoryService.saveEvents([
-      {
-        orderId: order.id,
-        type: OrderEventType.DELIVERY_STAGE_CHANGED,
-        adminId,
-        userId: null,
-        message: `${order.deliveryStage} → ${stage} (parcel)`,
-      },
-    ]);
+    await this.orderParcelRepositoryService.remove(parcelId);
+    await this.saveOrderEvent(adminId, parcel, OrderEventType.PARCEL_DELETED);
+    await this.parcelProgressService.refreshOrderStage(adminId, order);
   }
 
   private async saveOrderEvent(

@@ -1,4 +1,5 @@
 import { ShippingPolicyEntity } from '@app/repository/entity/shipping-policy.entity';
+import { LogisticsChannel } from '@app/repository/enum/logistics.enum';
 import { CvsChain, ShippingType } from '@app/repository/enum/order.enum';
 import { ShipFrom } from '@app/repository/enum/product.enum';
 
@@ -191,9 +192,41 @@ describe('박스 단위 배송비', () => {
       expect(result.selected.unavailableReason).toBe(
         ShippingUnavailableReason.MISSING_PRODUCT_INFO,
       );
-      expect(result.missingProductItemIds).toEqual([7]);
+      expect(result.selected.blockedProductItemIds).toEqual([7]);
     },
   );
+
+  it('켜진 채널을 모두 막은 상품이 있으면 그 방법만 막는다', () => {
+    // Given
+    const blocked = item({
+      productItemId: 7,
+      blockedChannels: [LogisticsChannel.UNIMARTC2C, LogisticsChannel.POST],
+    });
+    const both = [LogisticsChannel.UNIMARTC2C, LogisticsChannel.UNIMART];
+
+    // When
+    const onlyC2C = quote([item(), blocked], {
+      shippingType: null,
+      enabledChannels: [LogisticsChannel.UNIMARTC2C, LogisticsChannel.FAMIC2C],
+    });
+
+    // Then - 주소배송과 7-ELEVEN 이 막혀 FamilyMart 로 예상한다
+    expect(onlyC2C.seven).toMatchObject({
+      unavailableReason: ShippingUnavailableReason.PRODUCT_RESTRICTED,
+      blockedProductItemIds: [7],
+    });
+    expect(onlyC2C.post.unavailableReason).toBe(
+      ShippingUnavailableReason.PRODUCT_RESTRICTED,
+    );
+    expect(onlyC2C.selected).toBe(onlyC2C.family);
+    // B2C 도 켜져 있으면 B2C 로 보낼 수 있다. 끈 편의점은 아예 못 고른다
+    expect(quote([blocked], { enabledChannels: both }).seven.isAvailable).toBe(
+      true,
+    );
+    expect(
+      quote([item()], { enabledChannels: both }).family.unavailableReason,
+    ).toBe(ShippingUnavailableReason.UNSUPPORTED_STORE);
+  });
 
   it('외섬 매장은 7-ELEVEN 만, Hi-Life 는 받지 않는다', () => {
     const select = (cvsChain: CvsChain, isRemoteStore: boolean) =>
