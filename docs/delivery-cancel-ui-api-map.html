@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>배송 · 취소 · 반품: 화면별 API 지도</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* ============================================================
+   Seoul Moment — 화면별 API 지도
+   왼쪽: 실제 붙을 UI. 오른쪽: 그 요소가 부르는 API.
+   번호(핀)가 좌우를 잇는다. 호버하면 짝이 같이 켜진다.
+   ============================================================ */
+:root{
+  --paper:#f6f7f8; --surface:#fff; --sunken:#eff1f3; --field:#f4f6f7;
+  --ink:#14171b; --ink-2:#4a525c; --ink-3:#7d8894;
+  --rule:#dfe3e8; --rule-soft:#eaedf0;
+  --accent:#d4600c; --accent-ink:#a84c09; --accent-bg:#fdf1e7;
+  --slate:#4d6b79; --slate-bg:#e9f0f2;
+  --green:#2f7d5d; --green-bg:#e6f2ec;
+  --red:#b0413a; --red-bg:#fbecea;
+  --shadow:0 1px 2px rgba(20,23,27,.05);
+  --lift:0 6px 24px rgba(20,23,27,.08);
+  --sans:"IBM Plex Sans KR","IBM Plex Sans",system-ui,-apple-system,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --wrap:1180px;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#111417; --surface:#181c20; --sunken:#14181b; --field:#1e2429;
+  --ink:#e7eaee; --ink-2:#a2acb7; --ink-3:#78838e;
+  --rule:#2b3138; --rule-soft:#23282e;
+  --accent:#f5883c; --accent-ink:#f7a163; --accent-bg:#2d1d11;
+  --slate:#8bb0bf; --slate-bg:#17242a;
+  --green:#63b891; --green-bg:#14251d;
+  --red:#e0837c; --red-bg:#2a1614;
+  --shadow:0 1px 2px rgba(0,0,0,.4); --lift:0 6px 24px rgba(0,0,0,.5);
+}}
+:root[data-theme="dark"]{
+  --paper:#111417; --surface:#181c20; --sunken:#14181b; --field:#1e2429;
+  --ink:#e7eaee; --ink-2:#a2acb7; --ink-3:#78838e;
+  --rule:#2b3138; --rule-soft:#23282e;
+  --accent:#f5883c; --accent-ink:#f7a163; --accent-bg:#2d1d11;
+  --slate:#8bb0bf; --slate-bg:#17242a;
+  --green:#63b891; --green-bg:#14251d;
+  --red:#e0837c; --red-bg:#2a1614;
+  --shadow:0 1px 2px rgba(0,0,0,.4); --lift:0 6px 24px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+     font-size:15px;line-height:1.62;-webkit-font-smoothing:antialiased}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 28px}
+code,kbd{font-family:var(--mono);font-size:.86em}
+
+/* ---------- 표지 ---------- */
+.cover{padding:64px 0 40px}
+.eyebrow{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:600;margin:0 0 12px}
+.cover h1{font-size:36px;line-height:1.24;margin:0 0 14px;letter-spacing:-.02em;font-weight:700}
+.cover .lede{font-size:16px;color:var(--ink-2);margin:0;max-width:60ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.meta span{font-size:12px;font-family:var(--mono);background:var(--surface);border:1px solid var(--rule);
+           border-radius:999px;padding:4px 11px;color:var(--ink-2)}
+
+/* ---------- 공통 규칙 카드 ---------- */
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:34px 0 8px}
+.rule-card{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:14px 16px;box-shadow:var(--shadow)}
+.rule-card h4{margin:0 0 5px;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.rule-card p{margin:0;font-size:13.5px;color:var(--ink-2)}
+.rule-card p code{color:var(--ink);background:var(--sunken);padding:1px 5px;border-radius:4px}
+
+/* ---------- 목차 ---------- */
+.toc{display:flex;flex-wrap:wrap;gap:8px;margin:26px 0 10px;padding-bottom:34px;border-bottom:1px solid var(--rule)}
+.toc a{font-size:13px;text-decoration:none;color:var(--ink-2);border:1px solid var(--rule);background:var(--surface);
+       border-radius:8px;padding:6px 12px;transition:.14s}
+.toc a:hover{border-color:var(--accent);color:var(--accent-ink)}
+.toc a b{font-family:var(--mono);color:var(--ink-3);margin-right:7px;font-weight:500}
+
+/* ---------- 화면 섹션 ---------- */
+.screen{padding:48px 0;border-bottom:1px solid var(--rule)}
+.screen-head{display:flex;align-items:baseline;gap:14px;margin-bottom:26px;flex-wrap:wrap}
+.screen-head .no{font-family:var(--mono);font-size:12px;font-weight:500;color:#fff;background:var(--accent);
+                 border-radius:6px;padding:3px 8px;letter-spacing:.04em}
+.screen-head h2{margin:0;font-size:23px;letter-spacing:-.015em;font-weight:700}
+.screen-head .route{font-family:var(--mono);font-size:12.5px;color:var(--ink-3);background:var(--sunken);
+                    padding:2px 9px;border-radius:6px}
+.screen-head .sub{flex-basis:100%;margin:2px 0 0;font-size:14px;color:var(--ink-2)}
+
+.split{display:grid;grid-template-columns:372px minmax(0,1fr);gap:44px;align-items:start}
+@media (max-width:980px){.split{grid-template-columns:1fr;gap:28px}.ui-col{position:static !important}}
+.ui-col{position:sticky;top:22px}
+.col-tag{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin:0 0 10px}
+
+/* ---------- 목업 프레임 ---------- */
+/* overflow:hidden 을 쓰면 프레임 밖으로 나가는 핀이 잘린다 —
+   대신 첫/마지막 자식에 라운드를 직접 물린다. */
+.phone{--r:20px;width:100%;max-width:372px;background:var(--surface);border:1px solid var(--rule);
+       border-radius:var(--r);box-shadow:var(--lift)}
+.desktop{--r:12px}
+.phone > :first-child, .phone > :first-child > :first-child{
+  border-top-left-radius:calc(var(--r) - 1px);border-top-right-radius:calc(var(--r) - 1px)}
+.phone > :last-child, .phone > :last-child > :last-child{
+  border-bottom-left-radius:calc(var(--r) - 1px);border-bottom-right-radius:calc(var(--r) - 1px)}
+.mk{font-size:13px;line-height:1.5}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:13px 14px;border-bottom:1px solid var(--rule-soft)}
+.brandmark{font-size:12px;letter-spacing:.16em;font-weight:700}
+.icons{display:flex;align-items:center;gap:14px;color:var(--ink-2);font-size:15px}
+.cartbtn{position:relative;display:inline-block}
+.badge{position:absolute;top:-6px;right:-9px;min-width:16px;height:16px;border-radius:999px;background:var(--accent);
+       color:#fff;font-size:10px;font-weight:600;display:grid;place-items:center;padding:0 4px;font-family:var(--mono)}
+.langs{display:flex;gap:0;border-bottom:1px solid var(--rule-soft)}
+.langs span{flex:1;text-align:center;padding:8px 0;font-size:11.5px;color:var(--ink-3);font-family:var(--mono)}
+.langs span.on{color:var(--ink);border-bottom:2px solid var(--ink);font-weight:600}
+
+.hero{aspect-ratio:1/1;background:
+      repeating-linear-gradient(45deg,var(--sunken) 0 10px,transparent 10px 20px),var(--field);
+      display:grid;place-items:center;color:var(--ink-3);font-size:12px;font-family:var(--mono)}
+.pad{padding:14px}
+.brandline{display:flex;align-items:center;gap:7px;color:var(--ink-2);font-size:12px}
+.avatar{width:18px;height:18px;border-radius:999px;background:var(--slate-bg);border:1px solid var(--rule)}
+.pname{font-size:15px;font-weight:600;margin:6px 0 8px;letter-spacing:-.01em}
+.price{display:flex;align-items:baseline;gap:8px}
+.price .now{font-size:18px;font-weight:700}
+.price .was{font-size:12.5px;color:var(--ink-3);text-decoration:line-through}
+.price .off{font-size:12.5px;color:var(--accent);font-weight:600}
+.stars{font-size:11.5px;color:var(--ink-3);margin-top:4px}
+
+.optrow{margin-top:12px}
+.optrow .lbl{font-size:11px;color:var(--ink-3);margin-bottom:6px;letter-spacing:.04em}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12px;padding:5px 11px;border:1px solid var(--rule);border-radius:7px;color:var(--ink-2);background:var(--surface)}
+.chip.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+.chip.off{color:var(--ink-3);opacity:.5;text-decoration:line-through;background:var(--sunken)}
+
+.notice{margin-top:12px;background:var(--sunken);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--ink-2)}
+.notice b{color:var(--ink);font-weight:600}
+.bottombar{display:flex;gap:8px;padding:11px 14px;border-top:1px solid var(--rule-soft);background:var(--surface)}
+.btn{flex:1;text-align:center;padding:11px 0;border-radius:9px;font-size:13.5px;font-weight:600}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.ghost{border:1px solid var(--rule);color:var(--ink-2);flex:0 0 46px}
+.btn.mute{background:var(--sunken);color:var(--ink-3)}
+
+.sec-head{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--rule-soft);
+          font-size:12px;color:var(--ink-2)}
+.sec-head b{font-size:13px;color:var(--ink);font-weight:600}
+.grouphead{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--rule-soft);background:var(--sunken)}
+.grouphead b{font-size:12.5px}
+.line{display:flex;gap:10px;padding:13px 14px;border-bottom:1px solid var(--rule-soft);position:relative}
+.thumb{width:56px;height:70px;border-radius:6px;flex:none;background:
+       repeating-linear-gradient(45deg,var(--sunken) 0 8px,transparent 8px 16px),var(--field);border:1px solid var(--rule-soft)}
+.line .body{flex:1;min-width:0}
+.line .nm{font-size:12.5px;font-weight:600;line-height:1.35}
+.line .opt{font-size:11.5px;color:var(--ink-3);margin-top:2px;font-family:var(--mono)}
+.line .pr{font-size:13px;font-weight:600;margin-top:6px}
+.line .pr s{font-weight:400;color:var(--ink-3);font-size:11.5px;margin-left:5px}
+.stepper{display:inline-flex;align-items:center;border:1px solid var(--rule);border-radius:7px;margin-top:8px;overflow:hidden}
+.stepper i{font-style:normal;width:26px;height:26px;display:grid;place-items:center;font-size:13px;color:var(--ink-2)}
+.stepper b{width:30px;text-align:center;font-size:12.5px;font-family:var(--mono);border-left:1px solid var(--rule);
+           border-right:1px solid var(--rule);height:26px;line-height:26px;font-weight:500}
+.ckbox{width:16px;height:16px;border:1.5px solid var(--rule);border-radius:4px;flex:none;margin-top:2px}
+.ckbox.on{background:var(--accent);border-color:var(--accent);position:relative}
+.ckbox.on::after{content:"✓";position:absolute;inset:0;color:#fff;font-size:11px;display:grid;place-items:center}
+.soldout{position:absolute;inset:0;background:color-mix(in srgb,var(--surface) 88%,transparent);display:grid;place-items:center;
+         font-size:11.5px;color:var(--red);font-weight:600;letter-spacing:-.01em}
+
+.freebar{padding:12px 14px;border-bottom:1px solid var(--rule-soft)}
+.freebar .t{font-size:12px;color:var(--ink-2);margin-bottom:7px}
+.freebar .t b{color:var(--accent);font-weight:600}
+.track{height:5px;border-radius:999px;background:var(--sunken);overflow:hidden}
+.track i{display:block;height:100%;width:78%;background:var(--accent);border-radius:999px}
+.sum{padding:12px 14px;border-bottom:1px solid var(--rule-soft)}
+.sum .r{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-2);padding:3px 0}
+.sum .r.total{border-top:1px solid var(--rule-soft);margin-top:7px;padding-top:9px;color:var(--ink);font-weight:700;font-size:14.5px}
+.sum .r .muted{font-size:11px;color:var(--ink-3);font-weight:400}
+
+.fieldrow{padding:11px 14px;border-bottom:1px solid var(--rule-soft)}
+.fieldrow .lbl{font-size:11px;color:var(--ink-3);letter-spacing:.04em;margin-bottom:5px}
+.input{background:var(--field);border:1px solid var(--rule);border-radius:7px;padding:8px 10px;font-size:12.5px;color:var(--ink)}
+.input.ph{color:var(--ink-3)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.toggle{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--rule-soft);font-size:12.5px}
+.sw{width:34px;height:19px;border-radius:999px;background:var(--accent);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:2px;right:2px;width:15px;height:15px;border-radius:999px;background:#fff}
+.sw.off{background:var(--rule)}
+.sw.off::after{right:auto;left:2px}
+.radio{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--rule-soft);font-size:12.5px}
+.dot{width:15px;height:15px;border-radius:999px;border:1.5px solid var(--rule);flex:none}
+.dot.on{border-color:var(--accent);border-width:5px}
+
+.done{padding:26px 14px 18px;text-align:center;border-bottom:1px solid var(--rule-soft)}
+.done .mark{width:42px;height:42px;border-radius:999px;background:var(--green-bg);color:var(--green);display:grid;
+            place-items:center;margin:0 auto 11px;font-size:19px}
+.done h3{margin:0 0 5px;font-size:15px;font-weight:700}
+.done .ordno{font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.pill{display:inline-block;font-size:11px;font-family:var(--mono);padding:2px 8px;border-radius:999px;
+      background:var(--accent-bg);color:var(--accent-ink);margin-top:7px;font-weight:600}
+.addr{padding:12px 14px;border-bottom:1px solid var(--rule-soft);font-size:12.5px;color:var(--ink-2);line-height:1.65}
+.addr b{color:var(--ink);font-weight:600}
+
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.tbl th{text-align:left;font-size:11px;color:var(--ink-3);font-weight:600;letter-spacing:.04em;
+        padding:8px 14px;border-bottom:1px solid var(--rule-soft);background:var(--sunken)}
+.tbl td{padding:9px 14px;border-bottom:1px solid var(--rule-soft);color:var(--ink-2)}
+.tbl td b{color:var(--ink);font-weight:600}
+.tbl .del{color:var(--red);font-size:11.5px}
+
+/* ---------- 핀 ---------- */
+.hl{position:relative}
+.pin{display:inline-grid;place-items:center;width:19px;height:19px;border-radius:999px;background:var(--accent);
+     color:#fff;font-size:11px;font-weight:700;font-family:var(--mono);flex:none;line-height:1}
+.hl > .pin{position:absolute;top:-8px;right:-8px;z-index:3;box-shadow:0 0 0 3px var(--surface)}
+.hl.pinleft > .pin{right:auto;left:-24px;top:-2px}
+.hl.lit{outline:2px solid var(--accent);outline-offset:2px;border-radius:8px;background:var(--accent-bg)}
+
+/* ---------- API 컬럼 ---------- */
+.api-list{display:flex;flex-direction:column;gap:10px}
+.api-row{background:var(--surface);border:1px solid var(--rule);border-radius:11px;padding:13px 15px;box-shadow:var(--shadow);
+         transition:.14s;cursor:default}
+.api-row.lit{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg),var(--shadow)}
+.api-top{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.api-top .what{font-size:13.5px;font-weight:600}
+.m{font-family:var(--mono);font-size:10.5px;font-weight:600;letter-spacing:.05em;padding:2px 7px;border-radius:5px}
+.m.get{background:var(--slate-bg);color:var(--slate)}
+.m.post{background:var(--accent-bg);color:var(--accent-ink)}
+.m.patch{background:var(--green-bg);color:var(--green)}
+.m.del{background:var(--red-bg);color:var(--red)}
+.m.none{background:var(--sunken);color:var(--ink-3)}
+/* 변경 표기 배지 — 이미 붙인 화면이 있을 때만 쓴다 */
+.nt{font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;
+    padding:2px 7px;border-radius:5px;line-height:1.6;white-space:nowrap}
+.nt.new{background:var(--green-bg);color:var(--green)}
+.nt.upd{background:var(--accent-bg);color:var(--accent-ink)}
+.api-ep{display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap}
+.api-ep code{font-size:12.5px;color:var(--ink);background:var(--sunken);padding:3px 8px;border-radius:6px}
+.api-desc{margin:8px 0 0;font-size:13px;color:var(--ink-2)}
+.api-desc b{color:var(--ink);font-weight:600}
+.io{margin:9px 0 0;font-family:var(--mono);font-size:11.5px;line-height:1.65;color:var(--ink-2);
+    background:var(--sunken);border-radius:7px;padding:9px 11px;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+.io .k{color:var(--accent-ink)}
+.io .c{color:var(--ink-3)}      /* 주석 */
+.io .n{color:var(--green);font-weight:600}  /* 새로 생긴 필드 표시 */
+/* 요청·응답을 좌우로 나눈다. 폭이 좁아지면(<=1180px) 세로로 쌓인다 */
+.io-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:9px;align-items:start}
+@media (max-width:1180px){.io-pair{grid-template-columns:1fr}}
+.io-block{min-width:0;margin-top:9px}
+.io-pair .io-block{margin-top:0}
+.io-block .io{margin:0}
+.io-l{display:flex;align-items:center;gap:6px;margin-bottom:5px;font-size:10px;letter-spacing:.1em;
+      text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.io-l .ar{font-family:var(--mono);font-size:12.5px;letter-spacing:0;line-height:1}
+.io-l.req .ar{color:var(--accent)}
+.io-l.res .ar{color:var(--green)}
+/* Swagger 딥링크 */
+.swg{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
+.swg-l{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.swg .op{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);font-weight:600}
+.swg a{font-family:var(--mono);font-size:10.5px;text-decoration:none;color:var(--slate);
+       background:var(--slate-bg);border:1px solid transparent;border-radius:5px;padding:2px 7px;transition:.14s}
+.swg a:hover{border-color:var(--accent);color:var(--accent-ink);background:var(--accent-bg)}
+.tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+.tag{font-family:var(--mono);font-size:10.5px;color:var(--ink-3);border:1px solid var(--rule);border-radius:5px;padding:2px 6px}
+.tag.err{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,transparent)}
+.note{margin-top:14px;background:var(--accent-bg);border-left:3px solid var(--accent);border-radius:0 9px 9px 0;
+      padding:11px 14px;font-size:13px;color:var(--ink-2)}
+.note b{color:var(--accent-ink)}
+
+/* ---------- 순서도 ---------- */
+.flow{padding:48px 0 72px}
+.flow h2{font-size:23px;margin:0 0 6px;font-weight:700;letter-spacing:-.015em}
+.flow .lede{margin:0 0 22px;color:var(--ink-2);font-size:14px}
+.steps{display:grid;gap:0}
+.step{display:grid;grid-template-columns:34px minmax(0,1fr);gap:14px;padding-bottom:20px;position:relative}
+.step::before{content:"";position:absolute;left:16px;top:30px;bottom:-2px;width:1px;background:var(--rule)}
+.step:last-child::before{display:none}
+.step .n{width:34px;height:34px;border-radius:999px;border:1px solid var(--rule);background:var(--surface);
+         display:grid;place-items:center;font-family:var(--mono);font-size:12px;color:var(--ink-2);z-index:1}
+.step h4{margin:6px 0 4px;font-size:14.5px;font-weight:600}
+.step p{margin:0;font-size:13.5px;color:var(--ink-2)}
+.step .ep{font-family:var(--mono);font-size:12px;color:var(--accent-ink);background:var(--accent-bg);
+          padding:2px 7px;border-radius:5px;display:inline-block;margin-top:6px}
+footer{padding:26px 0 60px;color:var(--ink-3);font-size:12.5px;border-top:1px solid var(--rule)}
+.ai{padding:48px 0 24px;border-bottom:1px solid var(--rule)}
+.ai h2{font-size:23px;margin:0 0 6px;letter-spacing:-.015em}
+.ai .lede{margin:0 0 18px;color:var(--ink-2);font-size:14px}
+.ai pre{margin:0;font-family:var(--mono);font-size:12px;line-height:1.7;background:var(--surface);border:1px solid var(--rule);
+  border-radius:11px;padding:18px 20px;white-space:pre-wrap;word-break:break-word;color:var(--ink)}
+.copy{font:600 13px var(--sans);background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;margin-bottom:12px}
+.copy:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.disp{font-size:11.5px;color:var(--slate);margin-top:3px;font-weight:500}
+.miss{color:var(--red)!important;font-weight:600}
+.file{font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-top:6px;word-break:break-all}
+.file b{color:var(--ink-2);font-weight:500}
+.tbl.tight td,.tbl.tight th{padding:8px 9px;font-size:11.5px}
+.nowrap{white-space:nowrap}
+:root{--mono:"IBM Plex Mono","IBM Plex Sans KR","Malgun Gothic",monospace}
+@media(max-width:480px){.io{font-size:10.5px}}
+.api-ep code,.ep{overflow-wrap:anywhere;white-space:normal}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="cover"><p class="eyebrow">Seoul Moment · 주문배송 개편 2편</p><h1>배송 · 취소 · 반품: 화면별 API 지도</h1>
+<p class="lede">왼쪽은 실제로 붙을 화면, 오른쪽은 그 화면의 각 요소가 부르는 API다. 번호가 좌우를 잇는다. 어느 쪽이든 올려두면 짝이 같이 켜진다.</p>
+<div class="meta"><span>관리자 6화면 · 고객 5화면</span><span>AI 작업 지시문 포함</span><span>2026-12-17</span></div>
+<div class="rules">
+<div class="rule-card"><h4>AI 로 작업한다면</h4><p><a href="#ai" style="color:var(--accent-ink);font-weight:600">작업 지시문</a>을 복사해 그대로 붙여 넣는다. 타입, 고칠 파일, 하지 말 것, 완료 조건이 들어 있다.</p></div>
+<div class="rule-card"><h4>1편과의 관계</h4><p>출고 정보 · 새 배송비는 <a href="order-shipping-ui-api-map.html" style="color:var(--accent-ink);font-weight:600">1편</a>에 있다. 이 문서는 <b>그 위에 더해진 것만</b> 다룬다.</p></div>
+<div class="rule-card"><h4>환경</h4><p>DEV <code>api-dev.seoulmoment.com.tw/docs</code><br>PROD <code>api.seoulmoment.com.tw/docs</code><br>이 문서의 변경은 <b>아직 PROD 에 없다.</b></p></div>
+<div class="rule-card"><h4>응답 · 언어</h4><p>응답은 <code>{ data }</code>, 목록은 <code>data.total · data.list</code>. 문구 필드는 <code>Accept-language</code>(<code>ko</code> · <code>en</code> · <code>zh-TW</code>)로 번역돼 온다.</p></div>
+<div class="rule-card"><h4>필드 표기</h4><p><code>key</code> 필수 · <code>key?</code> 선택(응답에선 <code>null</code> 가능). 정의하지 않은 키를 요청에 넣으면 400 이다.</p></div>
+<div class="rule-card"><h4>변경 표기</h4><p><span class="nt new">new</span> 새로 생긴 API · <span class="nt upd">updated</span> 기존 API 에 더해진 것. 기준은 1편(2026-12-16). 빠진 필드는 없어서 <b>기존 호출은 그대로 동작한다.</b></p></div>
+</div><nav class="toc"><a href="#s1"><b>01</b>관리자 배송 접수 설정</a><a href="#s2"><b>02</b>관리자 상품 등록·수정</a><a href="#s3"><b>03</b>관리자 주문 상세 · 박스</a><a href="#s4"><b>04</b>관리자 배송 접수</a><a href="#s5"><b>05</b>관리자 취소·반품 접수</a><a href="#s6"><b>06</b>관리자 주문 목록</a><a href="#s7"><b>07</b>주문서</a><a href="#s8"><b>08</b>주문 상세</a><a href="#s9"><b>09</b>취소 신청 창</a><a href="#s10"><b>10</b>반품 신청 창</a><a href="#s11"><b>11</b>주문 목록</a><a href="#flow"><b>·</b>호출 순서</a><a href="#ai"><b>·</b>AI 작업 지시문</a></nav></header>
+<section class="screen" id="s1"><div class="screen-head"><span class="no">01</span><h2>관리자 · 배송 접수 설정</h2><span class="route">/settings/logistics (새 화면)</span><p class="sub">ECPay 에 접수할 배송 방식과 발송인을 정한다. <b>방식을 끄면 고객 화면에서도 그 편의점이 막힌다.</b></p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">배송 접수 설정</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="1-1"><span class="pin">1</span><div class="sec-head"><b>배송 방식과 분실 보상 한도</b><span style="color:var(--ink-3)"></span></div><table class="tbl tight"><tr><th>방식</th><th>사용</th><th>보상 한도 (NT$)</th></tr>
+<tr><td>7-ELEVEN 매장 접수 (C2C)</td><td class="nowrap">켬 ●</td><td>4,000</td></tr><tr><td>7-ELEVEN 물류센터 (B2C)</td><td class="nowrap">끔 ○</td><td>미설정</td></tr>
+<tr><td>全家 매장 접수 (C2C)</td><td class="nowrap">켬 ●</td><td>5,000</td></tr><tr><td>全家 물류센터 (B2C)</td><td class="nowrap">끔 ○</td><td>미설정</td></tr>
+<tr><td>우체국 (본섬)</td><td class="nowrap">끔 ○</td><td>미설정</td></tr></table></div><div class="hl" data-k="1-2"><span class="pin">2</span><div class="sec-head"><b>발송인</b><span style="color:var(--ink-3)"></span></div><div class="fieldrow"><div class="lbl">이름 (신분증과 같은 실명) · 휴대폰</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">王小明</div><div class="input">0912345678</div></div></div><div class="fieldrow"><div class="lbl">회사명 (관리용)</div><div><div class="input">서울모먼트</div></div></div><div class="fieldrow"><div class="lbl">우편번호 · 주소 (우체국에 필요)</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">106</div><div class="input">台北市大安區忠孝東路四段1號</div></div></div></div><div class="hl" data-k="1-3"><span class="pin">3</span><div class="bottombar"><span class="btn primary">저장</span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="1-1"><div class="api-top"><span class="pin">1</span><span class="what">배송 방식 · 보상 한도</span><span class="nt new">new</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/logistics/setting</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_getAdminLogisticsSetting" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_getAdminLogisticsSetting" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">방식은 5개로 고정이다. 편의점 브랜드의 두 방식을 모두 끄면 <b>고객이 그 편의점을 고를 수 없다.</b> 저장 전에 확인 창을 띄운다. <code>POST</code>(우체국)는 관리자 자동 접수만 켜고 끄고, 고객의 주소배송 선택과는 상관없다. 한도가 비어 있으면 경고하지 않는다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    <span class="k">enabledChannels</span>: ["UNIMARTC2C",
+                      "FAMIC2C"],
+    compensationLimits: {
+      UNIMARTC2C: 4000,
+      FAMIC2C:    5000
+    },
+    senderName?:        "王小明",
+    senderCellphone?:   "0912345678",
+    senderCompanyName?: "서울모먼트",
+    senderZipCode?:     "106",
+    senderAddress?:     "台北市大安區…"
+  }
+}</div></div><div class="tags"><span class="tag">UNIMARTC2C · UNIMART</span><span class="tag">FAMIC2C · FAMI</span><span class="tag">POST</span></div></div>
+<div class="api-row" data-k="1-2"><div class="api-top"><span class="pin">2</span><span class="what">발송인</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">입력 규칙</span><code>sender*</code></div><p class="api-desc">편의점은 이름과 휴대폰만, 우체국은 우편번호와 주소까지 있어야 접수된다. 이름은 <b>반송품을 신분증으로 찾아야 해서 실명</b>이어야 한다. 회사명은 ECPay 로 보내지 않는다. 발송인을 바꿔도 <b>이미 접수한 박스는 그대로다.</b></p><div class="tags"><span class="tag">이름: 중문 2~5자 또는 영문 4~10자</span><span class="tag">휴대폰: 09 + 숫자 8자리</span><span class="tag">우편번호 숫자 3~6자리</span><span class="tag">주소 7~60자</span></div></div>
+<div class="api-row" data-k="1-3"><div class="api-top"><span class="pin">3</span><span class="what">저장</span><span class="nt new">new</span></div><div class="api-ep"><span class="m patch">PATCH</span><code>/admin/logistics/setting</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_patchAdminLogisticsSetting" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_patchAdminLogisticsSetting" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><b>바뀐 키만</b> 보낸다. 단 <code>enabledChannels</code> 와 <code>compensationLimits</code> 는 <b>통째로 바뀐다.</b> 한 줄만 고쳐도 나머지 값까지 함께 보낸다. 안 보낸 방식의 한도는 사라진다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  enabledChannels?: ["UNIMARTC2C",
+                     "FAMIC2C"],
+  compensationLimits?: {
+    UNIMARTC2C: 4000,
+    FAMIC2C:    5000
+  },
+  senderName?: "王小明"
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>204 No Content</div><div class="io"><span class="c">// 본문 없음</span></div></div></div><div class="tags"><span class="tag err">400 형식 오류 · 바꿀 키 없음</span></div><div class="file">고칠 파일 <b>apps/admin/src/shared/constants/route.ts · Router.tsx · shared/components/sidebar.tsx</b></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/logistics.ts (새 파일)</b></div></div>
+</div><div class="note">상점 키(HashKey · HashIV)는 이 화면에 없다. 서버 설정으로만 넣는다.</div></div></div></section>
+<section class="screen" id="s2"><div class="screen-head"><span class="no">02</span><h2>관리자 · 상품 등록 / 수정</h2><span class="route">/products/add · /products/edit/:id</span><p class="sub">편의점으로 보낼 수 없는 상품(예: 화장품)을 상품마다 막는다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">상품 수정</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="sec-head"><b>배송 정보</b><span style="color:var(--ink-3)"></span></div><div class="fieldrow"><div class="lbl">출고처 · 무게(g)</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">대만 창고</div><div class="input">310</div></div></div><div class="hl" data-k="2-1"><span class="pin">1</span><div class="fieldrow"><div class="lbl">보낼 수 없는 배송 방식</div><div style="display:grid;gap:7px;font-size:12.5px"><span>☑ 7-ELEVEN 매장 접수 (C2C)</span><span>☐ 7-ELEVEN 물류센터 (B2C)</span><span>☑ 全家 매장 접수 (C2C)</span><span>☐ 全家 물류센터 (B2C)</span><span>☐ 우체국</span></div></div></div><div class="pad" style="font-size:12px;color:var(--ink-3)">고르지 않으면 모든 방식으로 보낼 수 있습니다.</div><div class="bottombar"><span class="btn primary">저장</span></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="2-1"><div class="api-top"><span class="pin">1</span><span class="what">보낼 수 없는 방식</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m patch">PATCH</span><code>/admin/product/item/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_patchAdminProductItem" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminProductItem/AdminProductItemController_patchAdminProductItem" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>blockedChannels</code> 는 <b>막을 방식의 목록</b>이다. “보낼 수 있는 방식”이 아니다. 켜 둔 방식이 모두 막힌 편의점은 고객이 고를 수 없고 관리자 접수도 안 된다. 등록(<code>POST</code>)과 목록 · 상세 응답에도 같은 필드가 있다. 보내지 않으면 그대로 두고, <code>[]</code> 나 <code>null</code> 이면 모두 푼다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  <span class="k">blockedChannels?</span>: [  <span class="n">// NEW</span>
+    "UNIMARTC2C",
+    "FAMIC2C"
+  ]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>성공</div><div class="io"><span class="c">// 1편의 저장 응답과 같다</span></div></div></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/products.ts</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/ProductPage/components/DispatchInfoFields.tsx</b></div></div>
+</div></div></div></section>
+<section class="screen" id="s3"><div class="screen-head"><span class="no">03</span><h2>관리자 · 주문 상세 · 통관·배송 탭</h2><span class="route">/orders (서랍)</span><p class="sub">상품을 박스에 나눠 담고 박스마다 상태를 바꾼다. <b>박스를 만들면 주문의 배송 단계는 박스에서 계산된다.</b></p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">SM26121448203957</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="pad" style="display:flex;gap:14px;font-size:12px;border-bottom:1px solid var(--rule)"><span style="font-weight:700;border-bottom:2px solid var(--ink);padding-bottom:5px">통관·배송</span><span style="color:var(--ink-3)">주문</span><span style="color:var(--ink-3)">취소·환불</span><span style="color:var(--ink-3)">이력</span></div><div class="hl" data-k="3-1"><span class="pin">1</span><div class="sec-head"><b>아직 담지 않은 상품</b><span style="color:var(--ink-3)">1개</span></div><div class="pad" style="display:flex;justify-content:space-between;gap:12px;font-size:12.5px"><span>캔버스 토트백 · 1개</span><b class="nowrap">박스 만들기</b></div></div><div class="hl" data-k="3-2"><span class="pin">2</span><div class="sec-head"><b>박스 1</b><span style="color:var(--green)">픽업 대기 중</span></div><div class="sum"><div class="r"><span>코튼 트윌 오버셔츠</span><span>2개</span></div><div class="r"><span>7-ELEVEN</span><span>D12345678901</span></div></div><div class="pad" style="display:flex;justify-content:space-between;gap:12px;font-size:12.5px"><span>상태 변경 ▾</span><b class="nowrap">박스 삭제</b></div></div><div class="hl" data-k="3-3"><span class="pin">3</span><div class="fieldrow"><div class="lbl">운송사 · 운송장</div><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:7px"><div class="input">7-ELEVEN</div><div class="input">D12345678901</div></div></div><div class="pad" style="font-size:12.5px">☐ 자동 구매확정 보류</div></div><div class="hl" data-k="3-4"><span class="pin">4</span><div class="sec-head"><b>배송 이력</b><span style="color:var(--ink-3)"></span></div><table class="tbl tight"><tr><th>시각</th><th>상태</th><th>내용</th></tr><tr><td class="nowrap">17일 14:30</td><td>픽업 대기 중</td><td>2073 商品配達買家取貨門市</td></tr><tr><td class="nowrap">16일 11:05</td><td>배송 시작</td><td>창구 접수</td></tr></table></div><div class="hl" data-k="3-5"><span class="pin">5</span><div class="pad" style="display:flex;justify-content:space-between;gap:12px;font-size:12.5px"><span>建盛門市 (131386)</span><b class="nowrap">수령 매장 바꾸기</b></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="3-1"><div class="api-top"><span class="pin">1</span><span class="what">박스 만들기</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/admin/order/{id}/parcel</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_postAdminOrderParcel" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_postAdminOrderParcel" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">담지 않은 수량은 <code>주문 수량 - 취소 수량 - 모든 박스에 담은 수량</code>으로 센다. 한국 출고와 대만 출고는 따로 나가므로 박스를 나눈다. 첫 상태는 주문의 지금 배송 단계를 따른다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  items: [{
+    orderItemId: 902,
+    quantity:    1
+  }]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 201</div><div class="io">{
+  data: { parcelId: 13 }
+}</div></div></div><div class="tags"><span class="tag">items 1~50건</span><span class="tag err">409 남은 수량보다 많음</span><span class="tag err">409 결제 완료 아님 · 이미 배송 완료</span></div></div>
+<div class="api-row" data-k="3-2"><div class="api-top"><span class="pin">2</span><span class="what">상태 변경 · 운송사 인계</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/admin/order/parcel/status</code></div><div class="swg"><span class="swg-l">Swagger</span><span class="op">상태</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_postAdminOrderParcelStatus" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_postAdminOrderParcelStatus" target="_blank" rel="noopener">PROD</a></div><div class="swg"><span class="swg-l">Swagger</span><span class="op">삭제</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_deleteAdminOrderParcel" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_deleteAdminOrderParcel" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><b><code>SHIPPED</code>(배송 시작)가 운송사 인계다.</b> 물건을 실제로 넘길 때 누른다. 운송장만 만들었을 때 누르면 안 된다. 인계한 뒤에는 고객이 바로 취소할 수 없다. 하나라도 막히면 <b>전부 바뀌지 않는다.</b> <code>DELIVERED</code> 는 실제 수령 시각을 아는 경우에만 <code>deliveredAt</code> 을 넣는다. 비우면 자동 구매확정을 하지 않고, 나중에 다시 보내 채울 수 있다. 받은 뒤 파손·이상이 확인되면 <code>PACKAGE_DAMAGED</code> · <code>DELIVERY_EXCEPTION</code> 으로 바꾼다. <b>수령일은 남고 자동 구매확정만 멈춘다.</b> 수령을 잘못 눌렀으면 <code>SHIPPED</code> 로 되돌린다. 삭제는 <code>DELETE /admin/order/parcel/{parcelId}</code> 이고 인계 전만 된다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  parcelIds: [12, 13],
+  <span class="k">status</span>:    "DELIVERED",
+  deliveredAt?:
+    "2026-12-17T14:30:00+08:00",
+  note?:     "고객 확인"
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>204 No Content</div><div class="io"><span class="c">// 본문 없음</span></div></div></div><div class="tags"><span class="tag">parcelIds 1~100건</span><span class="tag">상태 28개 (지시문 1절)</span><span class="tag err">409 발송 금지 박스 (data.orderIds · parcelIds)</span><span class="tag err">400 미래 시각</span></div></div>
+<div class="api-row" data-k="3-3"><div class="api-top"><span class="pin">3</span><span class="what">운송장 · 구매확정 보류</span><span class="nt new">new</span></div><div class="api-ep"><span class="m patch">PATCH</span><code>/admin/order/parcel/{parcelId}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_patchAdminOrderParcel" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminParcel/AdminParcelController_patchAdminOrderParcel" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">ECPay 로 접수하면 운송장이 저절로 들어온다. 외섬 우체국처럼 손으로 보낸 박스만 직접 적는다. 분쟁 · 조사 중인 박스는 <code>isConfirmationHeld: true</code> 로 자동 구매확정을 멈춘다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  carrier?:            "中華郵政",
+  trackingNo?:         "10012345678",
+  isConfirmationHeld?: true
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>204 No Content</div><div class="io"><span class="c">// 본문 없음</span></div></div></div></div>
+<div class="api-row" data-k="3-4"><div class="api-top"><span class="pin">4</span><span class="what">박스와 이력</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/order/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrder" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrder" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">박스는 <code>order.parcels</code>(고객 화면과 같은 모양), 접수 정보는 <code>delivery.parcelLogistics</code>, 이력은 <code>delivery.parcelEvents</code> 에 있다. <b>세 목록을 <code>parcelId</code> 로 잇는다.</b> <code>isApplied: false</code> 는 늦게 온 알림이라 기록만 한 것이니 흐리게 보여준다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    order: { <span class="k">parcels</span>: [{ <span class="n">// NEW</span>
+      parcelId:    12,
+      boxNo:       1,
+      status:      "READY_FOR_PICKUP",
+      statusLabel: "픽업 대기 중", …
+    }] },
+    delivery: {
+      <span class="k">parcelLogistics</span>: [{ <span class="n">// NEW</span>
+        parcelId:           12,
+        goodsAmount:        2560,
+        <span class="k">isShippingBlocked</span>:  false,
+        isConfirmationHeld: false,
+        registration?:      { … },
+        channels:           [ … ]
+      }],
+      <span class="k">parcelEvents</span>: [{ <span class="n">// NEW</span>
+        parcelId:       12,
+        statusLabel:    "픽업 대기 중",
+        occurredAt:     "2026-12-17T…",
+        message?:       "商品配達…",
+        logisticsCode?: "2073",
+        isApplied:      true
+      }]
+    }
+  }
+}</div></div><div class="tags"><span class="tag">박스를 안 나눈 주문은 빈 배열</span></div></div>
+<div class="api-row" data-k="3-5"><div class="api-top"><span class="pin">5</span><span class="what">수령 매장 바꾸기</span><span class="nt new">new</span></div><div class="api-ep"><span class="m get">GET</span><span class="m post">POST</span><code>/logistics/cvs/map → /admin/logistics/order/{orderId}/store</code></div><div class="swg"><span class="swg-l">Swagger</span><span class="op">지도</span><a href="https://api-dev.seoulmoment.com.tw/docs#/Logistics/LogisticsController_openMap" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/Logistics/LogisticsController_openMap" target="_blank" rel="noopener">PROD</a></div><div class="swg"><span class="swg-l">Swagger</span><span class="op">저장</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_postAdminLogisticsOrderStore" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_postAdminLogisticsOrderStore" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>GET /logistics/cvs/map?chain=UNIMART&amp;returnUrl=…</code> 로 <b>브라우저를 보내면</b> 매장을 고른 뒤 <code>returnUrl?cvsStoreToken=…</code> 으로 돌아온다. 그 토큰을 보낸다. 주문의 매장은 바로 바뀌고, 이미 접수한 박스는 ECPay 변경 결과가 박스마다 온다. 실패한 박스가 출고 전이면 접수를 취소하고 다시 접수한다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  cvsStoreToken: "3f9c1a7b2e4d…"
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 1,
+    list: [{
+      parcelId:  12,
+      <span class="k">isSuccess</span>: true,
+      failure?:  null,
+      message?:  null
+    }]
+  }
+}</div></div></div><div class="tags"><span class="tag">같은 편의점 브랜드만</span><span class="tag">토큰 1시간</span><span class="tag err">409 다른 브랜드</span><span class="tag err">404 토큰 만료</span></div><div class="file">고칠 파일 <b>apps/admin/src/pages/OrderPage/components/OrderDeliveryTab.tsx</b></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/order.ts</b></div></div>
+</div><div class="note">모든 상품을 박스에 담은 주문은 기존 <b>배송 단계 변경</b>(<code>POST /admin/order/delivery-stage</code>)이 409 로 막힌다. 그때는 기존 폼을 숨기고 박스 상태로 바꾼다. 박스를 만들지 않은 예전 주문은 지금 화면 그대로 쓴다. 단 <b>취소 접수가 남은 주문은 국내 배송 단계로 넘길 수 없다(409).</b> 접수를 먼저 승인하거나 종료한다.</div></div></div></section>
+<section class="screen" id="s4"><div class="screen-head"><span class="no">04</span><h2>관리자 · 배송 접수</h2><span class="route">/logistics (새 화면)</span><p class="sub">여러 주문의 박스를 한 번에 접수하고 운송장을 출력한다. 대만에서 물건을 싸는 사람이 쓴다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">배송 접수</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="4-1"><span class="pin">1</span><div class="pad" style="display:flex;gap:14px;font-size:12px;border-bottom:1px solid var(--rule)"><span style="font-weight:700;border-bottom:2px solid var(--ink);padding-bottom:5px">접수할 박스 12</span><span style="color:var(--ink-3)">출력할 박스 5</span><span style="color:var(--ink-3)">확인할 박스 2</span></div><table class="tbl tight"><tr><th></th><th>주문 · 받는 분 · 매장</th><th>방식</th></tr>
+<tr><td>☑</td><td><b>SM26121448203957</b><br>李佳蓉 · 建盛門市</td><td>7-ELEVEN C2C ▾</td></tr>
+<tr><td>☑</td><td><b>SM26121490117283</b><br>王小明 · 松高門市</td><td>7-ELEVEN C2C ▾<br><span class="miss">보상 한도 NT$1,200 초과</span></td></tr>
+<tr><td style="color:var(--ink-3)">–</td><td><b>SM26121520394471</b><br>陳怡君 · 忠孝門市</td><td class="miss">취소 접수 중 · 발송 금지</td></tr></table></div><div class="hl" data-k="4-2"><span class="pin">2</span><div class="bottombar"><span class="btn primary">선택한 2개 접수</span></div></div><div class="hl" data-k="4-3"><span class="pin">3</span><div class="pad" style="display:flex;justify-content:space-between;gap:12px;font-size:12.5px"><span>출력 용지 A4 ▾</span><b class="nowrap">운송장 출력</b></div></div><div class="hl" data-k="4-4"><span class="pin">4</span><div class="pad" style="display:flex;justify-content:space-between;gap:12px;font-size:12.5px"><span>D12345678901 · 접수됨</span><b class="nowrap">접수 취소</b></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="4-1"><div class="api-top"><span class="pin">1</span><span class="what">박스 목록</span><span class="nt new">new</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/logistics/parcel?filter=TO_REGISTER</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_getAdminLogisticsParcelList" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_getAdminLogisticsParcelList" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">탭마다 <code>filter</code> 가 다르다. 방식 선택칸은 <code>channels</code> 중 <code>isAvailable</code> 인 것만 고르게 한다. <b><code>exceededAmount</code> 가 0보다 크면 경고만 하고 막지 않는다.</b> <code>isShippingBlocked</code> 박스는 선택할 수 없게 한다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 12,
+    list: [{
+      parcelId:      12,
+      orderId:       481,
+      orderNumber:   "SM26121448203957",
+      statusLabel:   "대만 창고 입고",
+      recipientName: "李佳蓉",
+      destination:   "建盛門市 (131386)",
+      goodsAmount:   2560,
+      <span class="k">isShippingBlocked</span>: false,
+      registration?: null,
+      <span class="k">channels</span>: [{
+        channel:            "UNIMARTC2C",
+        <span class="k">isAvailable</span>:        true,
+        unavailableReason?: null,
+        compensationLimit?: 4000,
+        <span class="k">exceededAmount</span>:     0
+      }],
+      items: [ … ]
+    }]
+  }
+}</div></div><div class="tags"><span class="tag">filter 필수</span><span class="tag">TO_REGISTER · REGISTERED · PROBLEM</span><span class="tag">search 주문번호 · 받는 분 · 운송장</span><span class="tag">deliveryStage=ARRIVED_TAIWAN</span></div></div>
+<div class="api-row" data-k="4-2"><div class="api-top"><span class="pin">2</span><span class="what">일괄 접수</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/admin/logistics/parcel/register</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_postAdminLogisticsParcelRegister" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_postAdminLogisticsParcelRegister" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><b>일부가 실패해도 200</b> 이다. 박스마다 <code>isSuccess</code> 를 본다. 20개가 넘으면 화면이 20개씩 나눠 <b>차례로</b> 보낸다. <b><code>RESULT_UNKNOWN</code> 은 실패가 아니다.</b> 3분 뒤 같은 박스를 다시 접수하면 서버가 먼저 조회해 중복을 막는다. 접수해도 배송 상태는 그대로다. 물건을 넘길 때 3번 화면의 “배송 시작”을 누른다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  parcels: [{
+    parcelId: 12,
+    channel:  "UNIMARTC2C"
+  }, {
+    parcelId: 15,
+    channel:  "UNIMARTC2C"
+  }]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 2,
+    list: [{
+      parcelId:    12,
+      <span class="k">isSuccess</span>:   true,
+      trackingNo?: "D12345678901"
+    }, {
+      parcelId:    15,
+      isSuccess:   false,
+      <span class="k">failure?</span>:    "REJECTED",
+      message?:    "門市已關店"
+    }]
+  }
+}</div></div></div><div class="tags"><span class="tag">parcels 1~20건</span><span class="tag">실패 이유는 지시문 1절</span></div></div>
+<div class="api-row" data-k="4-3"><div class="api-top"><span class="pin">3</span><span class="what">운송장 출력</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/admin/logistics/parcel/print</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_postAdminLogisticsParcelPrint" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_postAdminLogisticsParcelPrint" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">방식마다 form 이 온다(접수한 상점이 다르면 한 방식에 둘이 올 수 있다). <code>fields</code> 를 hidden input 으로 넣어 <b>새 창으로 POST</b> 한다. iframe 에서는 열리지 않는다. 여러 개면 팝업이 막히므로 <b><code>list</code> 한 줄마다 “출력 창 열기” 버튼을 따로</b> 보여준다. 다시 출력할 때도 새로 받는다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  parcelIds:  [12, 13],
+  printMode?: 1  <span class="c">// 1 A4 · 2 A6</span>
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 1,
+    list: [{
+      channel:   "UNIMARTC2C",
+      parcelIds: [12, 13],
+      <span class="k">action</span>:    "https://logistics…",
+      <span class="k">fields</span>:    { MerchantID: "…" }
+    }]
+  }
+}</div></div></div><div class="tags"><span class="tag">parcelIds 1~100건</span><span class="tag">A6 는 7-ELEVEN C2C · 우체국만</span><span class="tag err">409 접수 안 된 박스 · 발송 금지 (data.parcelIds)</span></div></div>
+<div class="api-row" data-k="4-4"><div class="api-top"><span class="pin">4</span><span class="what">접수 취소</span><span class="nt new">new</span></div><div class="api-ep"><span class="m del">DELETE</span><code>/admin/logistics/parcel/{parcelId}/registration</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_deleteAdminLogisticsParcelRegistration" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminLogistics/AdminLogisticsController_deleteAdminLogisticsParcelRegistration" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">운송사에 넘기기 전만 된다. ECPay 에서도 취소되는 것은 <b>7-ELEVEN C2C 뿐</b>이다. 나머지는 우리 기록만 닫으므로 “이미 출력한 운송장은 버려 주세요”를 확인 창에 넣는다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>204 No Content</div><div class="io"><span class="c">// 본문 없음</span></div></div><div class="tags"><span class="tag err">409 이미 인계함 · 결과 확인 전</span><span class="tag err">404 접수 기록 없음</span></div><div class="file">고칠 파일 <b>apps/admin/src/shared/constants/route.ts · Router.tsx · shared/components/sidebar.tsx (주문 관리 아래)</b></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/logistics.ts (새 파일)</b></div></div>
+</div><div class="note">배송 상태는 접수한 박스만 ECPay 알림으로 저절로 바뀐다. 화면이 따로 부를 것은 없다. <b>확인할 박스</b> 탭은 반송 · 분실 · 매장 재선택처럼 사람이 손봐야 하는 박스다.</div></div></div></section>
+<section class="screen" id="s5"><div class="screen-head"><span class="no">05</span><h2>관리자 · 취소·반품 접수</h2><span class="route">/refunds (탭 추가)</span><p class="sub">고객이 상품 단위로 낸 취소(CN)와 반품(RF)을 처리한다. 승인하면 <b>바로 환불이 시작되고 되돌릴 수 없다.</b></p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">취소/환불 내역</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="5-1"><span class="pin">1</span><div class="pad" style="display:flex;gap:14px;font-size:12px;border-bottom:1px solid var(--rule)"><span style="font-weight:700;border-bottom:2px solid var(--ink);padding-bottom:5px">접수</span><span style="color:var(--ink-3)">환불 내역</span></div><table class="tbl tight"><tr><th>접수번호</th><th>처리</th><th>상품</th><th>예상 환불</th></tr>
+<tr><td><b>CN26121548203957</b><br>12-15 16:20</td><td class="nowrap">취소 확인</td><td>코튼 트윌 오버셔츠 1개</td><td class="nowrap">NT$1,280</td></tr>
+<tr><td><b>RF26121771920384</b><br>12-17 10:02</td><td>반품</td><td>캔버스 토트백 1개</td><td class="nowrap">직접 입력</td></tr></table></div><div class="hl" data-k="5-2"><span class="pin">2</span><div class="sec-head"><b>CN26121548203957 승인</b><span style="color:var(--ink-3)"></span></div><div class="fieldrow"><div class="lbl">환불 금액 (NT$)</div><div><div class="input">1,280</div></div></div><div class="fieldrow"><div class="lbl">메모 (고객에게 안 보임)</div><div><div class="input">공급처 발주 전 확인</div></div></div><div class="bottombar"><span class="btn primary">승인하고 환불</span></div></div><div class="hl" data-k="5-3"><span class="pin">3</span><div class="pad" style="display:flex;justify-content:space-between;gap:12px;font-size:12.5px"><span>고객이 거뒀거나 다른 방법으로 해결</span><b class="nowrap">환불 없이 종료</b></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="5-1"><div class="api-top"><span class="pin">1</span><span class="what">접수 목록</span><span class="nt new">new</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/order/request?status=REQUESTED</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminOrderRequest/AdminOrderRequestController_getAdminOrderRequests" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminOrderRequest/AdminOrderRequestController_getAdminOrderRequests" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">처리할 것은 <code>REQUESTED</code> 다. 즉시 취소(<code>INSTANT_CANCEL</code>)는 이미 <code>APPROVED</code> 로 나온다. <b><code>refund</code> 는 고객에게 안내한 금액, <code>estimatedRefund</code> 는 지금 다시 계산한 금액</b>이다. 철회(<code>WITHDRAWAL</code>)와 반품은 둘 다 <code>null</code> 이라 관리자가 금액을 정한다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    total: 2,
+    list: [{
+      requestId:     31,
+      <span class="k">requestNumber</span>: "CN26121548203957",
+      type:          "CANCEL",
+      <span class="k">kind</span>:          "CANCEL_REVIEW",
+      <span class="k">status</span>:        "REQUESTED",
+      requestedAt:   "2026-12-15T…",
+      orderId:       481,
+      orderNumber:   "SM26121448203957",
+      recipientName?: "李佳蓉",
+      refund?:        { … },
+      <span class="k">estimatedRefund?</span>: {
+        productAmount:       1280,
+        koreaShippingFee:    0,
+        domesticShippingFee: 0,
+        totalAmount:         1280
+      },
+      refundStatus?: null,
+      items: [{
+        productName?:  "코튼 트윌…",
+        quantity:      1,
+        reason?:       "CHANGE_OPTION",
+        reasonDetail?: null,
+        isOverdue:     false
+      }]
+    }]
+  }
+}</div></div><div class="tags"><span class="tag">type CANCEL · RETURN</span><span class="tag">status REQUESTED · APPROVED · CLOSED</span><span class="tag">search 접수번호 · 주문번호 · 받는 분</span><span class="tag">count 최대 50</span></div></div>
+<div class="api-row" data-k="5-2"><div class="api-top"><span class="pin">2</span><span class="what">승인과 환불</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/admin/order/request/{requestId}/approve</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminOrderRequest/AdminOrderRequestController_postAdminOrderRequestApprove" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminOrderRequest/AdminOrderRequestController_postAdminOrderRequestApprove" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">기본값은 <code>estimatedRefund.totalAmount</code> 다. 0 이면 환불 없이 수량만 확정한다. <b>환불이 실패해도 승인은 그대로다.</b> 응답의 <code>refundStatus</code> 가 <code>REQUESTED</code> 면 아직 안 나간 것이다. LINE Pay · 카드는 서버가 24시간 동안 5분마다 다시 보낸다. <b>그동안은 밖에서 환불하지 않는다</b>(완료 입력은 409).  ATM 처럼 API 환불이 없는 결제는 송금한 뒤 기존 환불 화면에서 완료를 입력한다. <code>FAILED</code> 면 기존 환불 화면에서 다시 시도하거나 완료를 입력한다. 이 환불은 금액을 바꾸거나 지울 수 없다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  <span class="k">refundAmount</span>: 1280,
+  note?: "공급처 발주 전 확인"
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    requestId:     31,
+    <span class="k">status</span>:        "APPROVED",
+    <span class="k">refundStatus?</span>: "COMPLETED",
+    refund?: { totalAmount: 1280, … }
+    <span class="c">// 목록의 한 줄과 같은 모양</span>
+  }
+}</div></div></div><div class="tags"><span class="tag">super_admin 만</span><span class="tag">refundAmount 0 이상</span><span class="tag err">403 권한 없음</span><span class="tag err">400 환불 가능 금액 초과</span><span class="tag err">409 이미 처리함 · 진행 중인 환불 있음</span></div></div>
+<div class="api-row" data-k="5-3"><div class="api-top"><span class="pin">3</span><span class="what">환불 없이 종료</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/admin/order/request/{requestId}/close</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminOrderRequest/AdminOrderRequestController_postAdminOrderRequestClose" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminOrderRequest/AdminOrderRequestController_postAdminOrderRequestClose" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">고객이 거뒀거나, 받아들이지 않거나, 교환으로 처리했을 때 쓴다. 이유는 <b>꼭 적는다.</b> 종료하면 수량이 풀려 배송과 구매확정이 다시 진행되고 고객은 다시 신청할 수 있다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  note: "고객이 거둠 (LINE 상담)"
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: { status: "CLOSED", … }
+}</div></div></div><div class="tags"><span class="tag">모든 관리자</span><span class="tag">note 1~500자</span><span class="tag err">409 이미 처리한 접수</span></div><div class="file">고칠 파일 <b>apps/admin/src/pages/RefundPage/index.tsx</b></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/orderRequest.ts (새 파일)</b></div></div>
+</div><div class="note">취소한 상품이 이미 박스에 담겨 있으면 그 박스는 <b>발송 금지</b>가 된다. 접수했으면 접수를 취소하고, 박스를 지운 뒤 남은 상품만 다시 담는다.</div></div></div></section>
+<section class="screen" id="s6"><div class="screen-head"><span class="no">06</span><h2>관리자 · 주문 목록</h2><span class="route">/orders</span><p class="sub">상품 단위 취소가 들어온 주문을 바로 알아보게 한다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone desktop mk"><div class="nav"><span class="brandmark" style="letter-spacing:.02em">주문</span><span class="icons" style="font-size:12px;color:var(--ink-3)">관리자</span></div><div class="hl" data-k="6-1"><span class="pin">1</span><div class="fieldrow"><div class="input">2612171430256789</div></div></div><div class="hl" data-k="6-2"><span class="pin">2</span><table class="tbl tight"><tr><th>주문번호</th><th>타이머</th><th></th></tr><tr><td><b>SM26121448203957</b><br><span class="miss">취소·반품 접수 1</span></td><td>발주 가능</td><td style="color:var(--ink-3)">한국 발주 시작 (막힘)</td></tr>
+<tr><td><b>SM26121490117283</b></td><td>발주 가능</td><td><b>한국 발주 시작</b></td></tr></table></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="6-1"><div class="api-top"><span class="pin">1</span><span class="what">검색창</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/admin/order?search=</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrderList" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/AdminOrder/AdminOrderController_getAdminOrderList" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">이제 <b>거래번호 두 가지를 모두</b> 찾는다. 우리가 PG 에 보낸 <code>merchantTradeNo</code> 와 ECPay · LINE Pay 가 만든 <code>pgTransactionId</code> 다. 주문 상세의 <code>payments[]</code> 에도 <code>pgTransactionId</code> 가 새로 온다. 결제 시도 표에 두 번호를 이름을 붙여 따로 보여준다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  <span class="c">// GET /admin/order/{id}</span>
+  data: { payments: [{
+    merchantTradeNo?: "SM2612144820395716",
+    <span class="k">pgTransactionId?</span>: <span class="n">// NEW</span>
+      "2612171430256789"
+  }] }
+}</div></div><div class="file">고칠 파일 <b>apps/admin/src/shared/services/order.ts → AdminOrderPaymentAttempt</b></div><div class="file">고칠 파일 <b>apps/admin/src/shared/components/payment-attempt-table.tsx</b></div></div>
+<div class="api-row" data-k="6-2"><div class="api-top"><span class="pin">2</span><span class="what">접수 배지 · 발주 버튼</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>openRequestCount · canStartPurchase</code></div><p class="api-desc"><code>openRequestCount</code> 가 0보다 크면 배지를 붙인다. 한국 출고 상품의 취소 접수가 남아 있으면 <b><code>canStartPurchase</code> 가 <code>false</code></b> 로 오고, 조기 발주도 409 로 막힌다. 접수를 승인하거나 종료하면 풀린다. “취소 요청” 칩에는 상품 단위 취소도 함께 나온다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: { list: [{
+    orderId:          481,
+    <span class="k">openRequestCount</span>: 1,  <span class="n">// NEW</span>
+    canStartPurchase: false
+  }] }
+}</div></div><div class="file">고칠 파일 <b>apps/admin/src/pages/OrderPage/components/OrderTable.tsx</b></div><div class="file">고칠 파일 <b>apps/admin/src/pages/OrderPage/lib/purchase.ts → canStartEarlyPurchase</b></div></div>
+</div></div></div></section>
+<section class="screen" id="s7"><div class="screen-head"><span class="no">07</span><h2>주문서</h2><span class="route">/order</span><p class="sub">상품 때문에 고를 수 없는 편의점이 생긴다. 이유와 함께 <b>어느 상품 때문인지</b> 알려준다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">주문서</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="7-1"><span class="pin">1</span><div class="sec-head"><b>받는 방법</b><span style="color:var(--ink-3)"></span></div><table class="tbl tight"><tr><td><b>주소배송</b></td><td class="nowrap">NT$140</td></tr><tr><td style="color:var(--ink-3)"><b>7-ELEVEN</b><br><span class="miss">립 틴트는 이 방법으로 보낼 수 없어요</span></td><td style="color:var(--ink-3)" class="nowrap">선택 불가</td></tr><tr><td><b>全家</b></td><td class="nowrap">NT$140</td></tr></table></div><div class="pad" style="font-size:12px;color:var(--ink-3)">립 틴트를 따로 주문하면 나머지는 7-ELEVEN 으로 받을 수 있어요.</div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="7-1"><div class="api-top"><span class="pin">1</span><span class="what">받는 방법별 막힘 이유</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m post">POST</span><code>/user/order/preview</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_postUserOrderPreview" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_postUserOrderPreview" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">이유에 <code>PRODUCT_RESTRICTED</code> 가 새로 생겼다. <code>blockedProductItemIds</code> 로 상품 이름을 찾아 보여준다. 고른 방법이 막혔을 때의 상품은 <code>shippingUnavailableProductItemIds</code> 에 있다. 장바구니 응답에도 같은 필드가 온다. <b>새 배송비 스위치가 꺼져 있으면 <code>shippingOptions</code> 는 빈 배열</b>이고, 막힌 방법으로 주문하면 주문 생성에서 400 이 난다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    shippingOptions: [{
+      shippingType: "CVS",
+      cvsChain?:    "UNIMART",
+      isAvailable:  false,
+      unavailableReason?: <span class="n">// NEW</span> 값
+        <span class="k">"PRODUCT_RESTRICTED"</span>,
+      <span class="k">blockedProductItemIds</span>: <span class="n">// NEW</span>
+        [207],
+      boxCount: 0,
+      fee:      0
+    }, …],
+    shippingUnavailableReason?: null,
+    <span class="k">shippingUnavailableProductItemIds</span>:
+      []  <span class="n">// NEW</span>
+  }
+}</div></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/shipping.ts → ShippingUnavailableReason</b></div><div class="file">고칠 파일 <b>apps/web/src/entities/shipping/lib/unavailableReason.ts</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderShippingMethodTabs.tsx</b></div></div>
+</div></div></div></section>
+<section class="screen" id="s8"><div class="screen-head"><span class="no">08</span><h2>주문 상세</h2><span class="route">/mypage/order/[id]</span><p class="sub">상품마다 취소 · 반품할 수 있는 수량이 오고, 배송은 박스마다 따로 보여준다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">주문 상세</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="8-1"><span class="pin">1</span><div class="sec-head"><b>박스 1</b><span style="color:var(--green)">대만 창고 입고</span></div><div class="sum"><div class="r"><span>코튼 트윌 오버셔츠</span><span>1개</span></div></div><div class="sec-head" style="border-top:1px solid var(--rule)"><b>박스 2</b><span style="color:var(--green)">수령 완료</span></div><div class="sum"><div class="r"><span>캔버스 토트백</span><span>1개</span></div><div class="r"><span>7-ELEVEN</span><span>D12345678902</span></div><div class="r"><span>수령일</span><span>2026-12-17</span></div><div class="r"><span>반품 신청</span><span>2026-12-24 까지</span></div></div></div><div class="hl" data-k="8-2"><span class="pin">2</span><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">코튼 트윌 오버셔츠</span><div class="opt">IVORY / M · 2개</div><div class="disp"><span style="color:var(--ink-2);font-weight:600;font-size:11.5px">취소 가능 1개</span> · 취소됨 1개</div><div class="pr">NT$2,560</div></span></div><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">캔버스 토트백</span><div class="opt">ECRU / FREE · 1개</div><div class="disp"><span style="color:var(--ink-2);font-weight:600;font-size:11.5px">반품 가능 1개</span></div><div class="pr">NT$900</div></span></div></div><div class="hl" data-k="8-3"><span class="pin">3</span><div class="bottombar"><span class="btn">취소 신청</span><span class="btn">반품 신청</span></div></div><div class="hl" data-k="8-4"><span class="pin">4</span><div class="sec-head"><b>취소 · 반품 내역</b><span style="color:var(--ink-3)"></span></div><div class="sum"><div class="r"><span>CN26121448203957</span><span>취소 완료</span></div><div class="r"><span>코튼 트윌 오버셔츠 1개</span><span>NT$1,280</span></div><div class="r"><span>환불</span><span>완료</span></div></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="8-1"><div class="api-top"><span class="pin">1</span><span class="what">박스별 배송</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/user/order/{id}</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrder" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrder" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>parcels</code> 가 <b>빈 배열이면 지금 6단계 진행바</b>를 그대로 쓴다. 있으면 박스마다 <code>statusLabel</code> 을 보여주고 진행바는 전체 요약으로만 둔다. <code>confirmsAt</code> 은 <b>마감 다음 날 0시(대만)</b>다. 화면에는 <b>1초를 뺀 날짜</b>를 “까지”로 적는다. 박스를 안 나눈 주문은 <code>data.confirmsAt</code> 을 쓴다. 취소됐거나 취소 중인 주문은 둘 다 <code>null</code> 이니 마감 줄을 숨긴다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    <span class="k">parcels</span>: [{  <span class="n">// NEW</span>
+      parcelId:      13,
+      <span class="k">boxNo</span>:         2,
+      status:        "DELIVERED",
+      <span class="k">statusLabel</span>:   "수령 완료",
+      carrier?:      "7-ELEVEN",
+      trackingNo?:   "D12345678902",
+      handedOverAt?: "2026-12-15T…",
+      deliveredAt?:
+        "2026-12-17T06:30:00.000Z",
+      <span class="k">confirmsAt?</span>:
+        "2026-12-24T16:00:00.000Z",
+      items: [{
+        orderItemId: 902,
+        quantity:    1
+      }]
+    }, …],
+    confirmsAt?: null
+  }
+}</div></div><div class="tags"><span class="tag">상태 문구는 Accept-language 로 번역</span></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userOrder.ts</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderDetail.tsx (박스 목록은 새 컴포넌트)</b></div></div>
+<div class="api-row" data-k="8-2"><div class="api-top"><span class="pin">2</span><span class="what">상품별 남은 수량</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>items[]</code></div><p class="api-desc"><code>quantity</code> 는 <b>주문한 수량 그대로</b>다. 취소해도 줄지 않는다. 줄어든 수량은 <code>canceledQuantity</code> 로 따로 보여준다. 버튼 표시는 <code>cancelableQuantity</code> 와 <code>returnableQuantity</code> 만 본다. 시간이나 배송 상태로 화면이 판단하지 않는다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: { items: [{
+    orderItemId:        901,
+    quantity:           2,
+    <span class="k">canceledQuantity</span>:   1,  <span class="n">// NEW</span>
+    <span class="k">returnedQuantity</span>:   0,  <span class="n">// NEW</span>
+    <span class="k">confirmedQuantity</span>:  0,  <span class="n">// NEW</span>
+    <span class="k">requestedQuantity</span>:  0,  <span class="n">// NEW</span>
+    <span class="k">cancelableQuantity</span>: 1,  <span class="n">// NEW</span>
+    <span class="k">cancelKind?</span>:  "CANCEL_REVIEW",
+    <span class="k">returnableQuantity</span>: 0,  <span class="n">// NEW</span>
+    <span class="k">returnKind?</span>:        null
+  }] }
+}</div></div><div class="file">고칠 파일 <b>apps/web/src/features/order/model/orderDetail.ts → toOrderItemGroups (필드를 하나씩 옮기므로 꼭 더한다)</b></div></div>
+<div class="api-row" data-k="8-3"><div class="api-top"><span class="pin">3</span><span class="what">취소 · 반품 버튼</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">화면 규칙</span><code>cancelableQuantity · returnableQuantity 의 합</code></div><p class="api-desc">합이 0보다 크면 버튼을 보인다. 두 버튼이 <b>함께 보일 수 있다</b>(한 상품은 준비 중, 다른 상품은 수령 완료). 기존 전체 취소(<code>canRequestCancel</code> · <code>POST …/cancel-request</code>)는 새 취소 창으로 바꾼다. 구매확정 버튼은 <b>만들지 않는다.</b></p><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderCancelSection.tsx</b></div></div>
+<div class="api-row" data-k="8-4"><div class="api-top"><span class="pin">4</span><span class="what">접수 내역</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m none">같은 응답</span><code>requests[]</code></div><p class="api-desc">최신순이다. 문구는 <code>status</code> 와 <code>refundStatus</code> 를 함께 보고 정한다(지시문 3절의 표). 환불이 <code>FAILED</code> 여도 <b>취소는 확정</b>이니 “환불 처리 지연”으로만 알린다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: { <span class="k">requests</span>: [{  <span class="n">// NEW</span>
+    requestId:     30,
+    requestNumber: "CN26121448203957",
+    type:          "CANCEL",
+    kind:          "INSTANT_CANCEL",
+    <span class="k">status</span>:        "APPROVED",
+    <span class="k">refundStatus?</span>: "COMPLETED",
+    requestedAt:   "2026-12-14T…",
+    handledAt?:    "2026-12-14T…",
+    refund?: {
+      productAmount:       1280,
+      koreaShippingFee:    0,
+      domesticShippingFee: 0,
+      totalAmount:         1280
+    },
+    items: [{ orderItemId: 901,
+              quantity:    1, … }]
+  }] }
+}</div></div></div>
+</div></div></div></section>
+<section class="screen" id="s9"><div class="screen-head"><span class="no">09</span><h2>취소 신청 창</h2><span class="route">주문 상세 안의 창</span><p class="sub">상품과 수량을 고르면 <b>환불 금액을 먼저 보여주고</b>, 고객이 본 금액 그대로 접수한다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">취소 신청</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="9-1"><span class="pin">1</span><div class="pad" style="font-size:12.5px;display:grid;gap:9px"><div style="display:flex;justify-content:space-between"><span>☑ 코튼 트윌 오버셔츠 · IVORY / M</span><b>− 1 +</b></div><div class="input">옵션을 바꾸고 싶어요 ▾</div><div style="display:flex;justify-content:space-between;color:var(--ink-3)"><span>☐ 캔버스 토트백 · ECRU / FREE</span><span>1개</span></div></div></div><div class="hl" data-k="9-2"><span class="pin">2</span><div class="sec-head"><b>돌려받을 금액</b><span style="color:var(--ink-3)"></span></div><div class="sum"><div class="r"><span>상품 금액</span><span>NT$1,280</span></div><div class="r"><span>한국배송비</span><span>NT$0</span></div><div class="r"><span>대만 국내 배송비</span><span>NT$0</span></div><div class="r total"><span>환불 예정</span><span>NT$1,280</span></div></div><div class="pad" style="font-size:12px;color:var(--ink-3)">신청하면 바로 취소되고 환불이 시작돼요.</div></div><div class="hl" data-k="9-3"><span class="pin">3</span><div class="bottombar"><span class="btn primary">NT$1,280 환불받고 취소</span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="9-1"><div class="api-top"><span class="pin">1</span><span class="what">상품 · 수량 · 사유</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">입력 규칙</span><code>items[]</code></div><p class="api-desc"><code>cancelableQuantity</code> 가 0인 상품은 고를 수 없다. <b>사유는 상품마다 하나이고 선택이다.</b> 고르지 않아도 신청된다. “기타(<code>OTHER</code>)”를 골랐을 때만 상세 입력칸을 보여준다. 다른 사유와 함께 보낸 상세 내용은 저장되지 않는다.</p><div class="tags"><span class="tag">CHANGE_OF_MIND · CHANGE_OPTION</span><span class="tag">CHANGE_ADDRESS · CHANGE_PAYMENT</span><span class="tag">DELIVERY_DELAY · OTHER</span><span class="tag">상세 500자</span></div></div>
+<div class="api-row" data-k="9-2"><div class="api-top"><span class="pin">2</span><span class="what">환불 금액 미리보기</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/user/order/{id}/cancel/preview</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrderRequest/UserOrderRequestController_postCancelPreview" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrderRequest/UserOrderRequestController_postCancelPreview" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">고른 상품이나 수량이 바뀔 때마다 다시 부른다. 안내 문구는 <b>이 응답의 <code>kind</code></b> 로 정한다. 배송비는 줄어든 만큼만 돌려주고, 늘어도 더 받지 않는다. <code>WITHDRAWAL</code> 이면 <code>refund</code> 가 <code>null</code> 이다. “상품을 확인한 뒤 금액을 알려 드려요”로 바꾼다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  items: [{
+    orderItemId: 901,
+    quantity:    1
+  }]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: {
+    <span class="k">kind</span>: "INSTANT_CANCEL",
+    <span class="k">refund?</span>: {
+      productAmount:       1280,
+      koreaShippingFee:    0,
+      domesticShippingFee: 0,
+      <span class="k">totalAmount</span>:         1280
+    }
+  }
+}</div></div></div><div class="tags"><span class="tag">INSTANT_CANCEL 바로 취소</span><span class="tag">CANCEL_REVIEW 확인 뒤 취소</span><span class="tag">WITHDRAWAL 배송 시작 뒤 철회</span><span class="tag err">409 수량 초과 (data.items)</span></div></div>
+<div class="api-row" data-k="9-3"><div class="api-top"><span class="pin">3</span><span class="what">취소 신청</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/user/order/{id}/cancel</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrderRequest/UserOrderRequestController_postCancel" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrderRequest/UserOrderRequestController_postCancel" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><b><code>requestKey</code> 는 창을 열 때 한 번만</b> 만든다(<code>crypto.randomUUID()</code>). 실패해서 다시 눌러도 같은 값을 보내야 두 번 접수되지 않는다. 409 에 <code>data.preview</code> 가 있으면 금액이 바뀐 것이다. 새 금액을 보여주고 <b>다시 확인받는다.</b> 저절로 다시 보내지 않는다. 성공하면 주문 상세와 목록을 다시 부른다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  <span class="k">requestKey</span>: "0b1f8a52-6f6b-…",
+  <span class="k">expectedRefundAmount</span>: 1280,
+  <span class="c">// refund 가 null 이었으면 null</span>
+  items: [{
+    orderItemId:   901,
+    quantity:      1,
+    reason?:       "CHANGE_OPTION",
+    reasonDetail?: null
+  }]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 201</div><div class="io">{
+  data: {
+    requestNumber: "CN26121448203957",
+    kind:          "INSTANT_CANCEL",
+    <span class="k">status</span>:        "APPROVED",
+    <span class="k">refundStatus?</span>: "COMPLETED", …
+    <span class="c">// 8-4 의 requests[] 한 건</span>
+  }
+}</div></div></div><div class="tags"><span class="tag">requestKey UUID</span><span class="tag">items 1건 이상</span><span class="tag err">409 수량 초과 (data.items)</span><span class="tag err">409 금액 바뀜 (data.preview)</span><span class="tag err">400 사유 · 형식 오류</span></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderCancelRequestDialog.tsx</b></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userOrder.ts · entities/order/api</b></div></div>
+</div><div class="note">여러 상품을 함께 고르면 <b>가장 까다로운 쪽</b>을 따른다. 하나만 이미 출발했어도 신청 전체가 철회(<code>WITHDRAWAL</code>)가 된다. 이때 “아직 보내지 않은 상품만 따로 취소하면 더 빨리 처리돼요”라고 알려준다.</div></div></div></section>
+<section class="screen" id="s10"><div class="screen-head"><span class="no">10</span><h2>반품 신청 창</h2><span class="route">주문 상세 안의 창</span><p class="sub">받은 상품만 신청할 수 있다. 환불 금액은 물건을 확인한 뒤 정해진다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">반품 신청</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="10-1"><span class="pin">1</span><div class="pad" style="font-size:12.5px;display:grid;gap:9px"><div style="display:flex;justify-content:space-between"><span>☑ 캔버스 토트백 · ECRU / FREE</span><b>− 1 +</b></div><div class="input">파손된 상품이 왔어요 ▾</div></div></div><div class="pad" style="font-size:12px;color:var(--ink-3)">2026-12-24 까지 신청할 수 있어요.</div><div class="hl" data-k="10-2"><span class="pin">2</span><div class="bottombar"><span class="btn primary">반품 신청</span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="10-1"><div class="api-top"><span class="pin">1</span><span class="what">상품 · 수량 · 사유</span><span class="nt new">new</span></div><div class="api-ep"><span class="m none">입력 규칙</span><code>returnableQuantity · returnKind</code></div><p class="api-desc"><code>returnKind</code> 가 <code>RETURN</code> 이면 기한 안이라 사유 없이도 된다. <b><code>PRODUCT_ISSUE</code> 면 기한(받은 다음 날부터 7일)이 지난 것</b>이다. 창 제목을 “상품 문제 접수”로 바꾸고 단순 변심을 목록에서 뺀다.</p><div class="tags"><span class="tag">CHANGE_OF_MIND · DEFECTIVE</span><span class="tag">WRONG_ITEM · DAMAGED</span><span class="tag">MISSING · NOT_AS_DESCRIBED</span><span class="tag">OTHER (상세 500자)</span></div></div>
+<div class="api-row" data-k="10-2"><div class="api-top"><span class="pin">2</span><span class="what">반품 신청</span><span class="nt new">new</span></div><div class="api-ep"><span class="m post">POST</span><code>/user/order/{id}/return</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrderRequest/UserOrderRequestController_postReturn" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrderRequest/UserOrderRequestController_postReturn" target="_blank" rel="noopener">PROD</a></div><p class="api-desc"><code>requestKey</code> 규칙은 취소와 같다. 미리보기가 없고 금액도 보내지 않는다. 접수한 수량은 자동 구매확정이 멈추고 나머지는 그대로 진행된다. 사진 첨부와 회수 안내는 <b>이번 범위에 없다.</b> “확인 후 연락드릴게요”로 마친다.</p><div class="io-pair"><div class="io-block"><div class="io-l req"><span class="ar">←</span>Request</div><div class="io">{
+  <span class="k">requestKey</span>: "7c2d9e14-51aa-…",
+  items: [{
+    orderItemId:   902,
+    quantity:      1,
+    reason?:       "DAMAGED",
+    reasonDetail?: null
+  }]
+}</div></div><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 201</div><div class="io">{
+  data: {
+    requestNumber: "RF26121771920384",
+    type:          "RETURN",
+    kind:          "RETURN",
+    <span class="k">status</span>:        "REQUESTED",
+    refund?:       null, …
+  }
+}</div></div></div><div class="tags"><span class="tag err">409 수량 초과 (data.items)</span><span class="tag err">409 기한 지난 단순 변심 (data.orderItemIds)</span></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui (새 창)</b></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userOrder.ts</b></div></div>
+</div></div></div></section>
+<section class="screen" id="s11"><div class="screen-head"><span class="no">11</span><h2>주문 목록</h2><span class="route">/mypage/order</span><p class="sub">상품마다 다른 박스에 실릴 수 있으니 상태도 상품 옆에 보여준다.</p></div>
+<div class="split"><div class="ui-col"><p class="col-tag">UI</p><div class="phone mk"><div class="nav"><span class="icons">←</span><span class="brandmark">주문 내역</span><span class="icons" style="width:16px"></span></div><div class="hl" data-k="11-1"><span class="pin">1</span><div class="sec-head"><b>SM26121448203957</b><span style="color:var(--green)">결제 완료</span></div><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">코튼 트윌 오버셔츠</span><div class="opt">IVORY / M · 2개</div><div class="disp">대만 창고 입고 · 취소 1개</div><div class="pr">NT$1,280 <span style="font-weight:400;color:var(--ink-3);font-size:11px">/ 개</span></div></span></div><div class="line"><span class="thumb" style="width:48px;height:60px"></span><span class="body"><span class="nm">캔버스 토트백</span><div class="opt">ECRU / FREE · 1개</div><div class="disp">수령 완료</div><div class="pr">NT$900 <span style="font-weight:400;color:var(--ink-3);font-size:11px">/ 개</span></div></span></div></div></div></div>
+<div><p class="col-tag">사용된 API</p><div class="api-list"><div class="api-row" data-k="11-1"><div class="api-top"><span class="pin">1</span><span class="what">상품별 배송 상태</span><span class="nt upd">updated</span></div><div class="api-ep"><span class="m get">GET</span><code>/user/order</code></div><div class="swg"><span class="swg-l">Swagger</span><a href="https://api-dev.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrderList" target="_blank" rel="noopener">DEV</a><a href="https://api.seoulmoment.com.tw/docs#/UserOrder/UserOrderController_getUserOrderList" target="_blank" rel="noopener">PROD</a></div><p class="api-desc">상품의 <code>orderItemId</code> 가 든 박스를 <code>parcels[].items</code> 에서 찾아 <code>statusLabel</code> 을 붙인다. <b>한 상품이 여러 박스에 나뉠 수 있다.</b> 그때는 박스마다 “1개 픽업 대기 중 · 1개 수령 완료”처럼 적는다. <code>parcels</code> 가 비어 있으면 지금처럼 <code>deliveryStageLabel</code> 을 쓴다. 취소 · 반품 버튼과 접수 내역은 상세에만 있다.</p><div class="io-block"><div class="io-l res"><span class="ar">→</span>Response 200</div><div class="io">{
+  data: { list: [{
+    orderId: 481,
+    items: [{
+      orderItemId:       901,
+      quantity:          2,
+      <span class="k">canceledQuantity</span>:  1, <span class="n">// NEW</span>
+      <span class="k">returnedQuantity</span>:  0, <span class="n">// NEW</span>
+      <span class="k">confirmedQuantity</span>: 0  <span class="n">// NEW</span>
+    }, …],
+    <span class="k">parcels</span>: [{ <span class="n">// NEW</span>
+      boxNo:       1,
+      statusLabel: "대만 창고 입고",
+      items: [{ orderItemId: 901,
+                quantity:    1 }], …
+    }, …]
+  }] }
+}</div></div><div class="file">고칠 파일 <b>apps/web/src/shared/services/userOrder.ts → UserOrderListItem</b></div><div class="file">고칠 파일 <b>apps/web/src/features/order/ui/OrderListCard.tsx</b></div></div>
+</div></div></div></section><section class="flow" id="flow"><h2>호출 순서 한 장</h2><p class="lede">결제된 주문 하나가 일부 취소되고, 박스로 나뉘어 나가고, 받은 뒤 확정되기까지.</p><div class="steps"><div class="step"><div class="n">01</div><div><h4>방식과 발송인을 정한다</h4><p>처음 한 번만. 계약이 끝난 방식만 켠다.</p><span class="ep">PATCH /admin/logistics/setting</span> </div></div><div class="step"><div class="n">02</div><div><h4>고객이 1개만 취소한다</h4><p>수량을 고를 때마다 미리보기, 확인하면 신청.</p><span class="ep">POST /user/order/{id}/cancel/preview</span> <span class="ep">POST /user/order/{id}/cancel</span> </div></div><div class="step"><div class="n">03</div><div><h4>관리자가 확인할 접수를 처리한다</h4><p>24시간이 지났거나 발주한 상품이면 여기로 온다.</p><span class="ep">GET /admin/order/request</span> <span class="ep">POST /admin/order/request/{requestId}/approve</span> </div></div><div class="step"><div class="n">04</div><div><h4>남은 상품을 박스에 담는다</h4><p>출고처가 다르면 박스를 나눈다.</p><span class="ep">POST /admin/order/{id}/parcel</span> </div></div><div class="step"><div class="n">05</div><div><h4>ECPay 에 접수하고 출력한다</h4><p>20개씩. 방식마다 출력 창이 하나씩 열린다.</p><span class="ep">GET /admin/logistics/parcel</span> <span class="ep">POST /admin/logistics/parcel/register</span> <span class="ep">POST /admin/logistics/parcel/print</span> </div></div><div class="step"><div class="n">06</div><div><h4>운송사에 넘기며 배송 시작을 누른다</h4><p>이때부터 고객이 바로 취소할 수 없다.</p><span class="ep">POST /admin/order/parcel/status</span> </div></div><div class="step"><div class="n">07</div><div><h4>상태가 저절로 바뀐다</h4><p>ECPay 가 서버로 알린다. 화면은 주문을 다시 조회하기만 한다.</p><span class="ep">GET /user/order/{id}</span> </div></div><div class="step"><div class="n">08</div><div><h4>고객이 받고, 필요하면 반품을 신청한다</h4><p>받은 다음 날부터 7일. 신청하지 않은 수량은 저절로 확정된다.</p><span class="ep">POST /user/order/{id}/return</span> </div></div></div></section><section class="ai" id="ai"><h2>AI 작업 지시문</h2><p class="lede">아래를 복사해 프론트 저장소를 연 AI 에게 그대로 준다. 파일 경로는 2026-12-17 <code>develop</code>(8462354f) 기준이다.</p><button class="copy" type="button" id="copy">지시문 복사</button><pre id="prompt"># 작업: 서울모먼트 배송 상태 · 취소 · 반품 화면 (주문배송 개편 2편)
+
+저장소: seoul-moment-fe (apps/admin, apps/web). 저장소의 CLAUDE.md 규칙을 먼저 읽고 따른다.
+API: https://api-dev.seoulmoment.com.tw (DEV). 스펙: /docs, /docs-json
+아래에 없는 필드나 엔드포인트를 추측해서 만들지 않는다. 헷갈리면 /docs-json 을 확인한다.
+1편(출고 정보 · 새 배송비)은 이미 반영돼 있다고 본다. 이 작업은 그 위에 더한다.
+
+## 1. 타입
+
+// 박스 배송 상태 28개. 고객·관리자 화면에는 서버가 번역한 statusLabel 을 그대로 쓴다
+type ParcelStatus =
+  | "PREPARING" | "KR_PREPARING" | "KR_SHIPPED" | "INTERNATIONAL_TRANSIT" | "CUSTOMS_CLEARANCE"
+  | "TW_WAREHOUSE_RECEIVED" | "INSPECTING"
+  | "SHIPPED"            // 배송 시작 = 운송사에 물건을 넘김
+  | "IN_TRANSIT" | "OUT_FOR_DELIVERY" | "READY_FOR_PICKUP" | "DELIVERED"
+  // 아래는 예외 상태
+  | "PICKUP_EXPIRED" | "POST_OFFICE_HOLD" | "DELIVERY_FAILED" | "DELIVERY_REFUSED"
+  | "RETURN_IN_TRANSIT" | "RETURNED_TO_HUB" | "RETURN_READY_FOR_PICKUP" | "RETURN_COMPLETED"
+  | "SHIPMENT_DELAYED" | "DELIVERY_DELAYED" | "STORE_RESELECTION" | "PACKAGE_OVERSIZED"
+  | "PACKAGE_LOST" | "PACKAGE_DAMAGED" | "DELIVERY_EXCEPTION" | "LOGISTICS_CREATE_FAILED";
+
+// 고객 주문상세 data.parcels, 주문목록 data.list[].parcels, 관리자 주문상세 data.order.parcels
+interface OrderParcel {
+  parcelId: number;
+  boxNo: number;                    // 1부터
+  status: ParcelStatus;
+  statusLabel: string;
+  carrier: string | null;
+  trackingNo: string | null;
+  handedOverAt: string | null;
+  deliveredAt: string | null;       // DELIVERED 인데 null 이면 수령일을 아직 모르는 박스
+  confirmsAt: string | null;        // 자동 구매확정 시각. 그 전날까지 반품 신청. 취소 중·보류면 null
+  items: { orderItemId: number; quantity: number }[];
+}
+
+type OrderRequestKind =
+  | "INSTANT_CANCEL" | "CANCEL_REVIEW" | "WITHDRAWAL" | "RETURN" | "PRODUCT_ISSUE";
+type OrderRequestStatus = "REQUESTED" | "APPROVED" | "CLOSED";
+type CancelReason = "CHANGE_OF_MIND" | "CHANGE_OPTION" | "CHANGE_ADDRESS" | "CHANGE_PAYMENT"
+  | "DELIVERY_DELAY" | "OTHER";
+type ReturnReason = "CHANGE_OF_MIND" | "DEFECTIVE" | "WRONG_ITEM" | "DAMAGED" | "MISSING"
+  | "NOT_AS_DESCRIBED" | "OTHER";
+
+// 고객 주문상세·주문목록의 items[] 에 추가
+interface OrderItemSettled {
+  canceledQuantity: number; returnedQuantity: number; confirmedQuantity: number;
+}
+// 고객 주문상세(관리자 주문상세 data.order 도 같다)의 items[] 에만 추가
+interface OrderItemActions extends OrderItemSettled {
+  requestedQuantity: number;
+  cancelableQuantity: number;
+  cancelKind: "INSTANT_CANCEL" | "CANCEL_REVIEW" | "WITHDRAWAL" | null;
+  returnableQuantity: number;
+  returnKind: "RETURN" | "PRODUCT_ISSUE" | null;
+}
+
+interface RefundBreakdown {
+  productAmount: number; koreaShippingFee: number; domesticShippingFee: number; totalAmount: number;
+}
+// 고객 주문상세 data.requests (최신순), 취소·반품 신청 응답
+interface OrderRequest {
+  requestId: number;
+  requestNumber: string;            // CN… 취소, RF… 반품
+  type: "CANCEL" | "RETURN";
+  kind: OrderRequestKind;
+  status: OrderRequestStatus;
+  requestedAt: string;
+  handledAt: string | null;
+  refund: RefundBreakdown | null;
+  refundStatus: "REQUESTED" | "PROCESSING" | "COMPLETED" | "FAILED" | null;
+  items: {
+    orderItemId: number; quantity: number;
+    reason: CancelReason | ReturnReason | null; reasonDetail: string | null; isOverdue: boolean;
+  }[];
+}
+// 고객 주문상세 data.confirmsAt: string | null  (박스를 안 나눈 주문만. 있으면 parcels[].confirmsAt)
+
+// 관리자: 접수 목록·승인·종료 응답
+interface AdminOrderRequest extends OrderRequest {
+  orderId: number; orderNumber: string; recipientName: string | null;
+  estimatedRefund: RefundBreakdown | null;   // 지금 다시 계산한 금액
+  adminNote: string | null; handledByAdminId: number | null;
+  // items[] 에 productName · optionText · imageUrl (모두 string | null) 이 더 있다
+}
+
+// 관리자: 배송 방식
+type LogisticsChannel = "UNIMARTC2C" | "UNIMART" | "FAMIC2C" | "FAMI" | "POST";
+// 화면 이름: 7-ELEVEN 매장 접수(C2C) / 7-ELEVEN 물류센터(B2C) / 全家 매장 접수(C2C) / 全家 물류센터(B2C) / 우체국
+
+// 접수할 수 없거나 실패한 이유 → 화면 문구
+// CHANNEL_DISABLED 꺼 둔 방식 / CHANNEL_MISMATCH 고객이 고른 수령 방법과 다름 /
+// PRODUCT_RESTRICTED 이 방식으로 못 보내는 상품 / REMOTE_ISLAND 외섬은 직접 발송 /
+// INVALID_AMOUNT 상품금액 범위 초과 / MISSING_WEIGHT 무게 없음 / OVER_WEIGHT 무게 초과 /
+// NO_PARCEL 없는 박스 / ALREADY_REGISTERED 이미 접수 / HANDED_OVER 이미 인계 /
+// ORDER_CLOSED 취소·환불 진행 중 / SENDER_REQUIRED 발송인 정보 없음(설정 화면 링크) /
+// INVALID_RECIPIENT 받는 분 정보 형식 오류 / REJECTED ECPay 거절(message 표시) /
+// RESULT_UNKNOWN 확인 중(3분 뒤 다시 접수)
+
+// 관리자 주문상세 data.delivery.parcelLogistics[], 배송 접수 목록 한 줄의 공통 부분
+interface ParcelLogistics {
+  parcelId: number; goodsAmount: number; weightG: number | null;
+  isShippingBlocked: boolean;       // 발송 금지
+  isConfirmationHeld: boolean;      // 자동 구매확정 보류
+  registration: {
+    channel: LogisticsChannel; status: "REQUESTED" | "CREATED" | "FAILED" | "CANCELED";
+    merchantTradeNo: string; logisticsId: string | null; receiverStoreId: string | null;
+    failureMessage: string | null; lastStatusCode: string | null; lastStatusMessage: string | null;
+    lastStatusAt: string | null; senderName: string; requestedAt: string;
+  } | null;
+  channels: {
+    channel: LogisticsChannel; isAvailable: boolean; unavailableReason: string | null;
+    compensationLimit: number | null; exceededAmount: number;
+  }[];
+}
+
+// 그 밖에 더해진 필드
+// 관리자 주문목록·상세 timer.openRequestCount: number
+// 관리자 주문상세 data.payments[].pgTransactionId: string | null   (PG 가 만든 거래번호)
+// 관리자 상품 아이템 blockedChannels: LogisticsChannel[] | null    (막을 방식의 목록)
+// ShippingUnavailableReason 에 "PRODUCT_RESTRICTED"
+// shippingOptions[].blockedProductItemIds: number[]
+// 주문서·장바구니 미리보기 shippingUnavailableProductItemIds: number[]
+// 관리자 작업 이력 events[].type 에 REQUEST_CREATED · REQUEST_APPROVED · REQUEST_CLOSED · PURCHASE_CONFIRMED
+
+## 2. 관리자 (apps/admin)
+
+[ ] 배송 접수 설정 화면 (새). GET · PATCH /admin/logistics/setting
+    apps/admin/src/shared/constants/route.ts, apps/admin/src/Router.tsx, apps/admin/src/shared/components/sidebar.tsx
+    enabledChannels 와 compensationLimits 는 통째로 바뀌므로 전체 값을 보낸다
+[ ] 상품 출고 정보에 "보낼 수 없는 배송 방식" 체크 5개. blockedChannels
+    apps/admin/src/pages/ProductPage/components/DispatchInfoFields.tsx
+[ ] 주문 상세 통관·배송 탭에 박스: 만들기 · 상태 변경 · 운송장 · 구매확정 보류 · 삭제 · 이력 · 매장 바꾸기
+    apps/admin/src/pages/OrderPage/components/OrderDeliveryTab.tsx
+    모든 상품을 담은 주문은 기존 DeliveryStageForm · LocalDeliveryForm 을 숨긴다
+    취소 접수가 남은 주문을 국내 배송 단계로 넘기면 409 다. 서버 문구를 보여준다
+    수령을 잘못 눌렀으면 SHIPPED 로 되돌린다. 받은 뒤 파손은 PACKAGE_DAMAGED (수령일은 남는다)
+    담지 않은 수량 = quantity - canceledQuantity - 모든 parcels 의 그 상품 수량 합
+[ ] 배송 접수 화면 (새). 탭 3개 TO_REGISTER · REGISTERED · PROBLEM
+    접수는 20개씩 나눠 차례로, 박스마다 성공·실패를 표시한다
+    출력은 응답 list 한 줄마다 버튼 하나. &lt;form method="post" target="_blank"&gt; 에 fields 를 hidden input 으로
+[ ] 취소/환불 내역에 "접수" 탭. 승인(금액 입력) · 환불 없이 종료(이유 필수)
+    apps/admin/src/pages/RefundPage/index.tsx
+    승인 버튼은 super_admin 에게만. 누르면 확인 창에 금액과 "되돌릴 수 없음"을 보여준다
+[ ] 주문 목록: openRequestCount 배지, 검색 안내에 "PG 거래번호", 결제 시도 표에 pgTransactionId
+    apps/admin/src/pages/OrderPage/components/OrderTable.tsx, apps/admin/src/shared/components/payment-attempt-table.tsx
+[ ] 조기 발주 버튼: openRequestCount 가 있으면 서버가 409 로 막을 수 있다. 실패 문구를 보여준다
+[ ] 작업 이력 타입 4개에 한국어 이름 추가. apps/admin/src/pages/OrderPage/constants.ts
+
+## 3. 고객 (apps/web)
+
+[ ] 주문 상세: parcels 가 있으면 박스마다 상태 · 운송장 · 담긴 상품 · 수령일 · 반품 마감
+    비어 있으면 지금 6단계 진행바 그대로. apps/web/src/features/order/ui/OrderDetail.tsx
+    반품 마감 날짜 = confirmsAt 에서 1초를 뺀 대만 날짜 (12-24T16:00Z → 12월 24일까지)
+[ ] 주문 상세: 상품 줄에 취소·반품·접수 중 수량. apps/web/src/features/order/model/orderDetail.ts 의
+    toOrderItemGroups 가 필드를 하나씩 옮기므로 새 필드를 꼭 더한다
+[ ] 취소 창: 상품·수량·사유 선택 → cancel/preview → cancel
+    apps/web/src/features/order/ui/OrderCancelRequestDialog.tsx 를 바꾼다. 기존 cancel-request 호출은 없앤다
+[ ] 반품 창 (새): 상품·수량·사유 → return. 미리보기 없음
+[ ] 접수 내역: requests[] 를 아래 표대로 표시
+[ ] 주문 목록: 상품마다 그 상품이 든 박스의 statusLabel. apps/web/src/features/order/ui/OrderListCard.tsx
+[ ] 주문서·장바구니: PRODUCT_RESTRICTED 문구와 막은 상품 이름
+    apps/web/src/entities/shipping/lib/unavailableReason.ts, apps/web/src/features/order/ui/OrderShippingMethodTabs.tsx
+    SHIPPING_UNAVAILABLE_REASON_KEY 에 없는 이유가 오면 undefined 문구가 나오므로 꼭 더한다
+
+접수 내역 문구 (status · refundStatus 순서로 본다)
+  REQUESTED                         → 확인 중
+  APPROVED · null                   → 취소 완료 / 반품 완료 (환불 줄 없음)
+  APPROVED · REQUESTED, PROCESSING  → 취소 완료 · 환불 진행 중
+  APPROVED · COMPLETED              → 취소 완료 · 환불 완료 (카드사 반영은 며칠 걸릴 수 있음)
+  APPROVED · FAILED                 → 취소 완료 · 환불 처리 지연 (고객센터가 이어서 처리)
+  CLOSED                            → 접수 종료 (환불 없음)
+
+취소 창 안내 (cancel/preview 의 kind)
+  INSTANT_CANCEL → 신청하면 바로 취소되고 환불이 시작된다. 금액은 확정
+  CANCEL_REVIEW  → 운영팀이 확인한 뒤 취소된다. 금액은 예상
+  WITHDRAWAL     → 이미 배송이 시작됐다. 상품을 돌려받아 확인한 뒤 금액을 정한다. 금액 줄을 숨긴다
+
+## 4. 하지 말 것
+
+- 환불 금액을 화면에서 계산하지 않는다. preview 값만 보여준다.
+- 취소·반품 가능 여부를 시간이나 deliveryStage 로 판단하지 않는다. 수량 필드 둘만 본다.
+- quantity 에서 취소 수량을 빼서 "주문 수량"으로 보여주지 않는다. 둘을 따로 보여준다.
+- requestKey 를 제출할 때마다 새로 만들지 않는다. 창을 열 때 한 번만 만든다.
+- 409(금액 바뀜)를 받고 저절로 다시 보내지 않는다. 새 금액을 보여주고 다시 확인받는다.
+- 고객 구매확정 버튼, 반품 사진 첨부, 회수 예약을 만들지 않는다. 다음 단계다.
+- 고객에게 C2C · B2C 를 보여주지 않는다. 편의점 브랜드와 매장만 보여준다.
+- 운송장을 만든 것을 "배송 시작"으로 처리하지 않는다. 물건을 넘길 때 관리자가 따로 누른다.
+- RESULT_UNKNOWN 을 실패로 표시하지 않는다.
+- 접수로 만든 환불(refundStatus REQUESTED)에 "밖에서 환불하고 완료 입력"을 권하지 않는다. LINE Pay · 카드는
+  서버가 24시간 동안 다시 보낸다. "자동 전송 대기"로 보여준다. ATM · 편의점 결제만 송금 후 완료를 입력한다.
+- 상점 키(HashKey · HashIV) 입력칸을 만들지 않는다.
+- 운영 API 배포 전에 화면을 운영에 올리지 않는다.
+
+## 5. 완료 조건
+
+[ ] parcels 가 빈 배열인 옛 주문의 상세·목록이 지금과 똑같이 보인다
+[ ] 한 상품 2개가 두 박스에 나뉜 주문에서 상태 두 개가 모두 보인다
+[ ] 2개 중 1개만 취소하면 "주문 2개, 취소 1개"로 보이고 남은 1개를 다시 취소할 수 있다
+[ ] 수량을 바꾸면 미리보기 금액이 따라 바뀌고, 응답 전에는 신청 버튼이 막혀 있다
+[ ] 신청 버튼을 빠르게 두 번 눌러도 접수는 1건이다
+[ ] 준비 중인 상품과 받은 상품이 섞인 주문에서 취소·반품 버튼이 함께 보인다
+[ ] 기한이 지난 상품은 반품 창 제목이 "상품 문제 접수"이고 단순 변심을 고를 수 없다
+[ ] 환불이 FAILED 여도 "취소 실패"로 보이지 않는다
+[ ] 배송 접수에서 하나가 실패해도 나머지 성공 결과가 보인다
+[ ] 발송 금지 박스는 접수·출력·배송 시작을 고를 수 없다
+[ ] 한 방식의 보상 한도만 고쳐 저장해도 나머지 한도가 그대로다
+[ ] ko · en · zh-TW 에서 박스 상태 문구가 각 언어로 나온다
+[ ] pnpm typecheck, pnpm lint, 두 앱의 pnpm vitest run 통과
+
+## 6. 새 문구 (구글 시트에 넣을 초안. 사람이 확인한 뒤 등록한다)
+
+키 | ko | en | zh-TW
+order_box_no | 박스 {no} | Box {no} | 包裹 {no}
+order_return_until | {date}까지 반품 신청 | Return by {date} | {date} 前可申請退貨
+order_item_canceled | 취소 {count}개 | {count} canceled | 已取消 {count} 件
+order_item_returned | 반품 {count}개 | {count} returned | 已退貨 {count} 件
+order_item_requested | 접수 중 {count}개 | {count} under review | 處理中 {count} 件
+order_cancel_instant_hint | 신청하면 바로 취소되고 환불이 시작돼요 | Your order is canceled right away and the refund starts | 送出後將立即取消並開始退款
+order_cancel_review_hint | 확인한 뒤 취소해 드려요. 금액은 예상 금액이에요 | We'll review and then cancel. The amount is an estimate | 我們確認後將為您取消，金額為預估
+order_cancel_withdraw_hint | 이미 배송이 시작됐어요. 상품을 돌려받아 확인한 뒤 환불해 드려요 | Your item has already shipped. We'll refund you after it comes back and we check it | 商品已出貨，將於收到退回商品並確認後退款
+order_cancel_amount_changed | 환불 금액이 바뀌었어요. 다시 확인해 주세요 | The refund amount has changed. Please check again | 退款金額已變更，請再次確認
+order_return_title | 반품 신청 | Request a return | 申請退貨
+order_issue_title | 상품 문제 접수 | Report a problem | 回報商品問題
+order_return_received_hint | 확인한 뒤 연락드릴게요 | We'll check and get back to you | 我們確認後將與您聯繫
+order_request_reviewing | 확인 중 | Under review | 處理中
+order_request_closed | 접수 종료 | Closed | 已結案
+reason_change_of_mind | 마음이 바뀌었어요 | Changed my mind | 改變心意
+reason_change_option | 옵션을 바꾸고 싶어요 | Want a different option | 想更換款式
+reason_change_address | 받는 곳을 바꾸고 싶어요 | Want to change the address | 想更改收件資料
+reason_change_payment | 결제 수단을 바꾸고 싶어요 | Want to change the payment method | 想更改付款方式
+reason_delivery_delay | 배송이 늦어요 | Delivery is taking too long | 配送時間過久
+reason_defective | 상품에 하자가 있어요 | The item is defective | 商品有瑕疵
+reason_wrong_item | 다른 상품이 왔어요 | Received the wrong item | 收到錯誤商品
+reason_damaged | 파손된 상품이 왔어요 | The item arrived damaged | 商品破損
+reason_missing | 빠진 상품이 있어요 | Something is missing | 商品缺漏
+reason_not_as_described | 설명과 달라요 | Not as described | 與商品說明不符
+reason_other | 기타 | Other | 其他
+shipping_reason_product_restricted | {name}은(는) 이 방법으로 보낼 수 없어요 | {name} can't be sent this way | {name} 無法以此方式配送</pre></section><footer>전체 스펙은 Swagger(DEV) 를 본다. 반품 회수 · 검수 · 사진 첨부 · 재고 복귀는 다음 단계다.</footer></div>
+<script>
+(function () {
+  var lock = null;
+  function paint(k, on) {
+    document.querySelectorAll('[data-k="' + k + '"]').forEach(function (el) {
+      el.classList.toggle('lit', on);
+    });
+  }
+  document.querySelectorAll('[data-k]').forEach(function (el) {
+    var k = el.dataset.k;
+    el.addEventListener('mouseenter', function () { if (!lock) paint(k, true); });
+    el.addEventListener('mouseleave', function () { if (!lock) paint(k, false); });
+    el.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (lock === k) { paint(k, false); lock = null; return; }
+      if (lock) paint(lock, false);
+      lock = k; paint(k, true);
+    });
+  });
+  document.addEventListener('click', function () {
+    if (lock) { paint(lock, false); lock = null; }
+  });
+})();
+
+document.getElementById('copy').addEventListener('click', function () {
+  var b = this, r = document.createRange(), s = getSelection();
+  r.selectNodeContents(document.getElementById('prompt'));
+  s.removeAllRanges(); s.addRange(r);
+  b.textContent = document.execCommand('copy') ? '복사했습니다' : '선택됐습니다. Ctrl+C 로 복사하세요';
+  setTimeout(function () { b.textContent = '지시문 복사'; }, 2500);
+});
+</script>
+</body>
+</html>
