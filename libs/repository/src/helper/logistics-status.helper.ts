@@ -82,6 +82,8 @@ const TABLES: Record<LogisticsChannel, CodeTable> = {
 
 /** 기한 안에 맡기지 않아 접수가 무효가 됐다. 다시 접수해야 한다 */
 const EXPIRED_CODES = ['2036', '7013'];
+/** 같은 번호가 이미 있다는 오류. 먼저 넣은 접수는 살아 있을 수 있어 운송장을 지우지 않는다 */
+const DUPLICATE_CODES = ['2003', '2004', '2015', '2021'];
 /** 접수가 취소됐다 (7-ELEVEN C2C) */
 export const CANCELED_CODE = '9999';
 
@@ -105,7 +107,8 @@ export function isVoidedByCode(
   return (
     code === CANCELED_CODE ||
     (EXPIRED_CODES.includes(code) && channel !== LogisticsChannel.POST) ||
-    getParcelStatusByCode(channel, code) ===
-      ParcelStatus.LOGISTICS_CREATE_FAILED
+    (!DUPLICATE_CODES.includes(code) &&
+      getParcelStatusByCode(channel, code) ===
+        ParcelStatus.LOGISTICS_CREATE_FAILED)
   );
 }

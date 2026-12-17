@@ -18,21 +18,32 @@ interface LogisticsAccount {
   hashIV: string;
 }
 
-/** 편의점 C2C 는 C2C 상점, 편의점 B2C 와 우체국은 B2C 상점. B2C 키가 없으면 한 상점을 같이 쓴다 */
-function getAccount(subType: string): LogisticsAccount {
+/**
+ * 편의점 C2C 는 C2C 상점, 편의점 B2C 와 우체국은 B2C 상점. B2C 키가 없으면 한 상점을 같이 쓴다.
+ * merchantId 를 주면 그 상점 — B2C 키를 나중에 넣어도 앞서 접수한 건을 계속 조회하고 알림을 받는다
+ */
+function getAccount(subType: string, merchantId?: string): LogisticsAccount {
   const config = Configuration.getConfig();
+  const main = {
+    merchantId: config.ECPAY_LOGISTICS_MERCHANT_ID,
+    hashKey: config.ECPAY_LOGISTICS_HASH_KEY,
+    hashIV: config.ECPAY_LOGISTICS_HASH_IV,
+  };
 
-  return subType.endsWith('C2C') || !config.ECPAY_LOGISTICS_B2C_MERCHANT_ID
-    ? {
-        merchantId: config.ECPAY_LOGISTICS_MERCHANT_ID,
-        hashKey: config.ECPAY_LOGISTICS_HASH_KEY,
-        hashIV: config.ECPAY_LOGISTICS_HASH_IV,
-      }
-    : {
-        merchantId: config.ECPAY_LOGISTICS_B2C_MERCHANT_ID,
-        hashKey: config.ECPAY_LOGISTICS_B2C_HASH_KEY,
-        hashIV: config.ECPAY_LOGISTICS_B2C_HASH_IV,
-      };
+  if (!config.ECPAY_LOGISTICS_B2C_MERCHANT_ID) {
+    return main;
+  }
+
+  const b2c = {
+    merchantId: config.ECPAY_LOGISTICS_B2C_MERCHANT_ID,
+    hashKey: config.ECPAY_LOGISTICS_B2C_HASH_KEY,
+    hashIV: config.ECPAY_LOGISTICS_B2C_HASH_IV,
+  };
+
+  return (
+    [main, b2c].find((account) => account.merchantId === merchantId) ??
+    (subType.endsWith('C2C') ? main : b2c)
+  );
 }
 
 /** ECPay 물류 (綠界 物流整合 API). CheckMacValue 는 결제와 달리 MD5 다 */
@@ -64,11 +75,18 @@ export class ExternalEcpayLogisticsService {
   async query(
     subType: string,
     merchantTradeNo: string,
+    merchantId: string,
   ): Promise<EcpayLogisticsOutcome> {
+    // 접수한 상점의 키가 없으면 다른 상점에서 찾게 돼 없는 거래라고 나온다
+    if (getAccount(subType, merchantId).merchantId !== merchantId) {
+      return { kind: 'unknown', message: 'merchant changed' };
+    }
+
     const body = await this.post(
       '/Helper/QueryLogisticsTradeInfo/V5',
       subType,
       {
+        MerchantID: merchantId,
         MerchantTradeNo: merchantTradeNo,
         TimeStamp: String(Math.floor(Date.now() / 1000)),
       },
@@ -120,7 +138,10 @@ export class ExternalEcpayLogisticsService {
   }
 
   verify(subType: string, params: Record<string, string>): boolean {
-    const { merchantId, hashKey, hashIV } = getAccount(subType);
+    const { merchantId, hashKey, hashIV } = getAccount(
+      subType,
+      params.MerchantID,
+    );
 
     return (
       !!hashKey &&
@@ -168,7 +189,10 @@ export class ExternalEcpayLogisticsService {
     subType: string,
     fields: Record<string, string>,
   ): Record<string, string> {
-    const { merchantId, hashKey, hashIV } = getAccount(subType);
+    const { merchantId, hashKey, hashIV } = getAccount(
+      subType,
+      fields.MerchantID,
+    );
     const params = { MerchantID: merchantId, ...fields };
 
     return {

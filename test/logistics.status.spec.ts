@@ -346,6 +346,47 @@ describe('ECPay 배송 상태 알림 (e2e)', () => {
     expect((await parcelOf(orderId)).parcel.status).toBe('DELIVERY_EXCEPTION');
   });
 
+  it('무효가 된 접수라도 물건이 실제로 움직이면 되살려 끝까지 따라간다', async () => {
+    // Given
+    const { orderId, row } = await registered();
+    const { trackingNo } = (await parcelOf(orderId)).parcel;
+
+    await notify(row, '7013', '5 10:00:00');
+
+    // When - 무효 알림보다 이른 시각으로 온다
+    await notify(row, '2068', '5 09:00:00').expect(200, '1|OK');
+
+    // Then
+    const { parcel, registration } = await parcelOf(orderId);
+
+    expect(parcel).toMatchObject({ status: 'SHIPPED', trackingNo });
+    expect(registration).toMatchObject({
+      status: 'CREATED',
+      failureMessage: null,
+    });
+
+    await notify(row, '2067', '6 10:00:00').expect(200, '1|OK');
+    expect((await parcelOf(orderId)).parcel.status).toBe('DELIVERED');
+  });
+
+  it('다른 택배로 보낸 박스는 옛 접수가 무효가 돼도 운송장과 상태를 지킨다', async () => {
+    // Given
+    const { orderId, parcelId, row } = await registered();
+    const own = { carrier: '黑貓宅急便', trackingNo: 'T-1' };
+
+    await admin.send('patch', `/admin/order/parcel/${parcelId}`, own);
+    await admin.setStatus(parcelId, 'SHIPPED');
+
+    // When
+    await notify(row, '7013', '5 10:00:00').expect(200, '1|OK');
+
+    // Then
+    const { parcel, registration } = await parcelOf(orderId);
+
+    expect(parcel).toMatchObject({ ...own, status: 'SHIPPED' });
+    expect(registration.status).toBe('FAILED');
+  });
+
   it('접수 응답을 못 받았어도 알림이 오면 접수를 살린다', async () => {
     // Given
     mockEcpayLogistics(app, { '/Express/Create': () => new Error('timeout') });
@@ -400,9 +441,39 @@ describe('ECPay 배송 상태 알림 (e2e)', () => {
       await notify(row, '2073', '5 10:00:00').expect(200, '1|OK');
       expect((await parcelOf(orderId)).parcel.status).toBe('DELIVERED');
 
-      // 끝난 박스는 더 묻지 않는다
-      await run(48);
+      // 수령 완료는 자동 구매확정 전까지 하루에 한 번만 다시 본다
+      await run(20);
       expect(calls).toHaveLength(1);
+      await run(48);
+      expect(calls).toHaveLength(2);
+      await run(24 * 9);
+      expect(calls).toHaveLength(2);
+    });
+
+    it('조회로 안 수령일은 뒤늦게 온 알림의 실제 시각으로 고치고, 수령 취소(2053)도 받는다', async () => {
+      // Given - 알림 시각이 조회 시각보다 이르다
+      const { orderId, row } = await registered();
+
+      await notify(row, '2073', '5 10:00:00');
+      mockEcpayLogistics(app, {
+        [QUERY]: (sent) => queryReply(sent, { LogisticsStatus: '2067' }),
+      });
+      await run(24);
+      expect((await parcelOf(orderId)).parcel.status).toBe('DELIVERED');
+
+      // When
+      await notify(row, '2067', '5 18:30:00').expect(200, '1|OK');
+
+      // Then
+      expect((await parcelOf(orderId)).parcel.deliveredAt).toBe(
+        '2026-12-15T10:30:00.000Z',
+      );
+
+      await notify(row, '2053', '5 19:00:00').expect(200, '1|OK');
+      expect((await parcelOf(orderId)).parcel).toMatchObject({
+        status: 'DELIVERY_EXCEPTION',
+        deliveredAt: null,
+      });
     });
 
     it('결과를 모르는 접수를 정리하고, 편의점 B2C 의 배송번호를 채운다', async () => {

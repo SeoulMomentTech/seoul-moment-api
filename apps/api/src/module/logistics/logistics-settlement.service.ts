@@ -35,16 +35,10 @@ export class LogisticsSettlementService {
    * 없으면 실패로 닫아 새로 접수할 수 있게 한다(rejected). unknown 이면 그대로 둔다.
    */
   async resolve(row: LogisticsOrderEntity): Promise<EcpayLogisticsOutcome> {
-    // 접수한 뒤 상점 키를 바꿨으면 다른 상점에서 찾는 것이라 없다고 나온다
-    if (
-      row.merchantId !== this.ecpayLogisticsService.getMerchantId(row.channel)
-    ) {
-      return { kind: 'unknown', message: 'merchant changed' };
-    }
-
     const outcome = await this.ecpayLogisticsService.query(
       row.channel,
       row.merchantTradeNo,
+      row.merchantId,
     );
 
     if (outcome.kind === 'ok') {
@@ -98,10 +92,12 @@ export class LogisticsSettlementService {
   private async findTrackingNo({
     channel,
     merchantTradeNo,
+    merchantId,
   }: LogisticsOrderEntity): Promise<string | null> {
     const outcome = await this.ecpayLogisticsService.query(
       channel,
       merchantTradeNo,
+      merchantId,
     );
 
     return outcome.kind === 'ok' ? outcome.trade.getTrackingNo() : null;

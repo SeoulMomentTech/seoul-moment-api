@@ -426,6 +426,7 @@ export class AdminParcelRegistrationService {
     const state = await this.ecpayLogisticsService.query(
       active.channel,
       active.merchantTradeNo,
+      active.merchantId,
     );
 
     if (

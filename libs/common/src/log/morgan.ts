@@ -27,7 +27,8 @@ function isSkipUrl(req: IncomingMessage): boolean {
     return true;
   }
 
-  return false;
+  // ECPay 배송 알림은 받는 분 이름·전화·주소를 담고 있다
+  return !!req.url?.startsWith('/logistics/status');
 }
 
 function convertBodyMessage(message: string) {

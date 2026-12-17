@@ -68,7 +68,8 @@ export class LogisticsRepositoryService {
 
   /**
    * ECPay 에 물어볼 접수. 결과를 모르는 접수는 1시간마다, 배송 중인 박스는 8시간 동안 소식이 없으면,
-   * 편의점 B2C 인데 배송번호를 아직 못 받았으면 30분마다 본다. 끝난 박스와 60일 지난 접수는 보지 않는다.
+   * 편의점 B2C 인데 배송번호를 아직 못 받았으면 30분마다 본다. 수령 완료는 자동 구매확정 전까지 하루에 한 번
+   * 다시 본다 — 매장이 잘못 찍은 수령(2053)을 놓치면 고칠 길이 없다. 끝난 박스와 60일 지난 접수는 보지 않는다.
    */
   async findToCheck(now: Date, take: number): Promise<LogisticsOrderEntity[]> {
     return this.logisticsOrderRepository
@@ -82,6 +83,10 @@ export class LogisticsRepositoryService {
           OR (lo.status = :created AND p.status NOT IN (:...finished)
             AND GREATEST(lo.checked_at, lo.last_status_at, lo.requested_at)
                 < :now::timestamptz - INTERVAL '8 hours')
+          OR (lo.status = :created AND p.status = :delivered
+            AND p.delivered_at > :now::timestamptz - INTERVAL '8 days'
+            AND GREATEST(lo.checked_at, lo.last_status_at, lo.requested_at)
+                < :now::timestamptz - INTERVAL '24 hours')
           OR (lo.status = :created AND p.tracking_no IS NULL
             AND lo.channel IN (:...b2c)
             AND lo.requested_at > :now::timestamptz - INTERVAL '3 days'
@@ -90,6 +95,7 @@ export class LogisticsRepositoryService {
         {
           requested: LogisticsOrderStatus.REQUESTED,
           created: LogisticsOrderStatus.CREATED,
+          delivered: ParcelStatus.DELIVERED,
           finished: [
             ParcelStatus.DELIVERED,
             ParcelStatus.RETURN_COMPLETED,

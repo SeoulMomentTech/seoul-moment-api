@@ -14,7 +14,9 @@ import {
   getParcelStatusByCode,
   isVoidedByCode,
 } from '@app/repository/helper/logistics-status.helper';
+import { getCarrierName } from '@app/repository/helper/logistics.helper';
 import {
+  PROBLEM_PARCEL_STATUSES,
   getParcelStage,
   isHandedOver,
 } from '@app/repository/helper/parcel-status.helper';
@@ -29,11 +31,17 @@ import { ParcelProgressService } from './parcel-progress.service';
 
 const ACK = '1|OK';
 
-/** 운송사가 물건을 받기 전의 상태. 접수만 된 알림(300)은 이때만 반영한다 */
+/** 접수만 된 알림(300)을 반영하는 상태. 관리자가 적은 출고 지연은 지우지 않는다 */
 const BEFORE_REGISTERED = [
   ParcelStatus.PREPARING,
-  ParcelStatus.SHIPMENT_DELAYED,
   ParcelStatus.LOGISTICS_CREATE_FAILED,
+];
+
+/** 운송사가 알린 것이면 물건이 이미 운송사에 있다는 뜻인 상태 */
+const AT_CARRIER = [
+  ParcelStatus.PACKAGE_OVERSIZED,
+  ParcelStatus.PACKAGE_LOST,
+  ParcelStatus.PACKAGE_DAMAGED,
 ];
 
 export interface LogisticsSignal {
@@ -42,6 +50,7 @@ export interface LogisticsSignal {
   occurredAt: Date;
   /** 조회로 알아낸 상태는 언제 바뀌었는지 모른다 */
   isFromQuery: boolean;
+  logisticsId: string;
 }
 
 /** ECPay 물류 상태를 박스에 반영한다 */
@@ -99,6 +108,7 @@ export class LogisticsStatusService {
       message: String(body.RtnMsg ?? '').slice(0, 200) || null,
       occurredAt: reported && reported < now ? reported : now,
       isFromQuery: false,
+      logisticsId: trade.logisticsId,
     });
 
     return ACK;
@@ -119,8 +129,7 @@ export class LogisticsStatusService {
       orders: [order],
       parcels: [parcel],
     } = await this.parcelProgressService.lock([parcelId]);
-    const row =
-      await this.logisticsRepositoryService.findById(logisticsOrderId);
+    let row = await this.logisticsRepositoryService.findById(logisticsOrderId);
 
     if (
       await this.orderParcelRepositoryService.hasLogisticsEvent(
@@ -132,9 +141,11 @@ export class LogisticsStatusService {
       return;
     }
 
-    const isCurrent =
-      row.status === LogisticsOrderStatus.CREATED &&
-      !(row.lastStatusAt && signal.occurredAt < row.lastStatusAt);
+    const revived = await this.revive(row, parcel, signal);
+
+    row = revived ?? row;
+
+    const isCurrent = !!revived || this.isCurrent(row, parcel, signal);
     const status = isCurrent ? this.resolveStatus(row, parcel, signal) : null;
 
     await this.saveEvent(row, parcel, signal, status);
@@ -150,22 +161,128 @@ export class LogisticsStatusService {
     }
 
     if (status) {
-      await this.updateParcel(parcel, status, signal.occurredAt);
+      await this.updateParcel(row, parcel, status, signal);
       await this.parcelProgressService.refreshOrderStage(null, order);
     }
   }
 
+  /** 편의점 B2C 의 배송번호는 조회로만 온다. 그사이 취소한 접수의 번호는 넣지 않는다 */
+  @Transactional()
+  async fillTrackingNo(logisticsOrderId: number, trackingNo: string | null) {
+    const { parcelId } =
+      await this.logisticsRepositoryService.findById(logisticsOrderId);
+
+    if (
+      !trackingNo ||
+      !(await this.orderParcelRepositoryService.exists(parcelId))
+    ) {
+      return;
+    }
+
+    await this.parcelProgressService.lock([parcelId]);
+    const row =
+      await this.logisticsRepositoryService.findById(logisticsOrderId);
+
+    if (row.status === LogisticsOrderStatus.CREATED) {
+      await this.orderParcelRepositoryService.fillTrackingNo(
+        parcelId,
+        trackingNo,
+      );
+    }
+  }
+
+  /**
+   * 무효로 닫은 접수인데 물건이 움직였다 (마감 직전에 맡겼거나 옛 운송장으로 보냈다).
+   * 새 접수가 없으면 되살린다. 있으면 운송장이 두 장 나간 것이라 사람이 확인해야 한다.
+   */
+  private async revive(
+    row: LogisticsOrderEntity,
+    parcel: OrderParcelEntity,
+    signal: LogisticsSignal,
+  ): Promise<LogisticsOrderEntity | null> {
+    const status = getParcelStatusByCode(row.channel, signal.code);
+    const isClosed =
+      row.status === LogisticsOrderStatus.FAILED ||
+      row.status === LogisticsOrderStatus.CANCELED;
+
+    if (
+      !isClosed ||
+      !status ||
+      !isHandedOver(getParcelStage(status, DeliveryStage.PREPARING_ORDER))
+    ) {
+      return null;
+    }
+
+    const active = await this.logisticsRepositoryService.findActiveByParcelIds([
+      parcel.id,
+    ]);
+
+    if (active.length > 0) {
+      this.logger.error(
+        `[운송장 두 장 — 확인 필요] parcelId=${parcel.id} 닫은 접수 ${row.merchantTradeNo} 가 배송 중이다 (${signal.code})`,
+      );
+
+      return null;
+    }
+
+    const logisticsId = row.logisticsId ?? signal.logisticsId;
+
+    await this.logisticsRepositoryService.update(row.id, {
+      status: LogisticsOrderStatus.CREATED,
+      logisticsId,
+      failureMessage: null,
+    });
+
+    if (!parcel.trackingNo) {
+      await this.orderParcelRepositoryService.update(parcel.id, {
+        carrier: getCarrierName(row.channel),
+        trackingNo: row.cvsPaymentNo
+          ? `${row.cvsPaymentNo}${row.cvsValidationNo ?? ''}`
+          : null,
+      });
+    }
+
+    return this.logisticsRepositoryService.findById(row.id);
+  }
+
+  /** 지금 상태로 볼 알림인지. 늦게 온 과거 알림과 닫은 접수의 알림은 아니다 */
+  private isCurrent(
+    row: LogisticsOrderEntity,
+    parcel: OrderParcelEntity,
+    { code, occurredAt }: LogisticsSignal,
+  ): boolean {
+    const status = getParcelStatusByCode(row.channel, code);
+    // 조회로 안 수령은 언제 일어났는지 몰라 시각으로 앞뒤를 가릴 수 없다.
+    // 이미 수령한 박스는 '매장 도착' 같은 정상 진행 알림으로 되돌리지 않는다
+    const isBeforeDelivery =
+      parcel.status === ParcelStatus.DELIVERED &&
+      !!status &&
+      status !== ParcelStatus.DELIVERED &&
+      !PROBLEM_PARCEL_STATUSES.includes(status);
+
+    return (
+      row.status === LogisticsOrderStatus.CREATED &&
+      !(row.lastStatusAt && occurredAt < row.lastStatusAt) &&
+      !isBeforeDelivery
+    );
+  }
+
   /** 박스를 이 상태로 바꾼다. 바꾸지 않을 알림이면 null */
   private resolveStatus(
-    { channel }: LogisticsOrderEntity,
+    row: LogisticsOrderEntity,
     parcel: OrderParcelEntity,
     { code }: LogisticsSignal,
   ): ParcelStatus | null {
-    const status = getParcelStatusByCode(channel, code);
+    const status = getParcelStatusByCode(row.channel, code);
 
-    if (isVoidedByCode(channel, code) && isHandedOver(parcel.deliveryStage)) {
-      // 넘겼다고 기록한 박스인데 접수가 무효라고 한다
-      return ParcelStatus.DELIVERY_EXCEPTION;
+    if (
+      isVoidedByCode(row.channel, code) &&
+      isHandedOver(parcel.deliveryStage)
+    ) {
+      // 넘겼다고 기록한 박스인데 접수가 무효라고 한다. 다른 운송장으로 보냈으면 상관없다
+      return this.usesTrackingOf(row, parcel)
+        ? ParcelStatus.DELIVERY_EXCEPTION
+        : null;
     }
 
     // 한국에서 오는 중인 박스를 '준비 중'으로 되돌리지 않는다
@@ -205,22 +322,26 @@ export class LogisticsStatusService {
     ]);
   }
 
+  /** 박스의 운송장이 이 접수의 것인지. 관리자가 다른 택배로 보내며 고쳐 적었을 수 있다 */
+  private usesTrackingOf(
+    { channel, cvsPaymentNo }: LogisticsOrderEntity,
+    { carrier, trackingNo }: OrderParcelEntity,
+  ): boolean {
+    return (
+      carrier === getCarrierName(channel) &&
+      (!trackingNo || trackingNo.startsWith(cvsPaymentNo ?? ''))
+    );
+  }
+
   private async saveLastStatus(
     row: LogisticsOrderEntity,
     signal: LogisticsSignal,
   ) {
-    const isDelivered =
-      getParcelStatusByCode(row.channel, signal.code) ===
-      ParcelStatus.DELIVERED;
-
     await this.logisticsRepositoryService.update(row.id, {
       lastStatusCode: signal.code,
       lastStatusMessage: signal.message,
-      // 조회한 시각을 기준으로 삼으면 그 직전에 일어난 일의 알림이 늦게 왔을 때 버려진다.
-      // 수령은 마지막 단계라 예외 — 늦게 온 '매장 도착' 이 수령을 되돌리지 않게 한다
-      ...((!signal.isFromQuery || isDelivered) && {
-        lastStatusAt: signal.occurredAt,
-      }),
+      // 조회한 시각을 기준으로 삼으면 그 직전에 일어난 일의 알림이 늦게 왔을 때 버려진다
+      ...(!signal.isFromQuery && { lastStatusAt: signal.occurredAt }),
     });
   }
 
@@ -239,10 +360,14 @@ export class LogisticsStatusService {
           : LogisticsOrderStatus.FAILED,
       failureMessage,
     });
-    await this.orderParcelRepositoryService.update(parcel.id, {
-      carrier: null,
-      trackingNo: null,
-    });
+
+    if (this.usesTrackingOf(row, parcel)) {
+      await this.orderParcelRepositoryService.update(parcel.id, {
+        carrier: null,
+        trackingNo: null,
+      });
+    }
+
     await this.orderRepositoryService.saveEvents([
       {
         orderId: parcel.orderId,
@@ -255,20 +380,36 @@ export class LogisticsStatusService {
   }
 
   private async updateParcel(
+    row: LogisticsOrderEntity,
     parcel: OrderParcelEntity,
     status: ParcelStatus,
-    occurredAt: Date,
+    { code, occurredAt }: LogisticsSignal,
   ) {
     const isDelivered = status === ParcelStatus.DELIVERED;
 
-    // 관리자가 먼저 수령 완료로 바꾸며 적은 수령일은 그대로 둔다
-    if (status === parcel.status && (!isDelivered || parcel.deliveredAt)) {
-      return;
+    if (status === parcel.status) {
+      if (!isDelivered) {
+        return;
+      }
+
+      // 관리자가 적은 수령일은 그대로 두고, 조회한 시각으로 채운 것만 실제 시각으로 고친다
+      const isCorrection =
+        parcel.deliveredAt > occurredAt &&
+        (await this.orderParcelRepositoryService.hasLogisticsEvent(
+          row.id,
+          code,
+          parcel.deliveredAt,
+        ));
+
+      if (parcel.deliveredAt && !isCorrection) {
+        return;
+      }
     }
 
     // 운송사가 수령 뒤에 다른 상태를 알리면 수령한 것이 아니다 (2067 → 2053)
     const current =
-      parcel.deliveryStage === DeliveryStage.DELIVERED
+      parcel.deliveryStage === DeliveryStage.DELIVERED ||
+      AT_CARRIER.includes(status)
         ? DeliveryStage.LOCAL_DELIVERY
         : parcel.deliveryStage;
 
