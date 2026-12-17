@@ -8,6 +8,7 @@ import {
   OrderStatus,
   ParcelStatus,
 } from '@app/repository/enum/order.enum';
+import { getCancelingQuantity } from '@app/repository/helper/order-quantity.helper';
 import {
   getInitialParcelStatus,
   getParcelStage,
@@ -16,6 +17,7 @@ import {
 } from '@app/repository/helper/parcel-status.helper';
 import { LogisticsRepositoryService } from '@app/repository/service/logistics.repository.service';
 import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
+import { OrderRequestRepositoryService } from '@app/repository/service/order-request.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { Injectable } from '@nestjs/common';
 import { Transactional } from 'typeorm-transactional';
@@ -28,6 +30,18 @@ import {
 import { ParcelProgressService } from '../../logistics/parcel-progress.service';
 
 /** 박스를 고치는 작업은 모두 주문 행을 먼저 잠근다 (수량 초과·단계 계산이 겹치지 않게) */
+/** 날짜 없이 바꾸면 적어 둔 수령일을 유지한다. 수령이 취소된 상태면 지운다 */
+function resolveDeliveredAt(
+  parcel: OrderParcelEntity,
+  status: ParcelStatus,
+  given: Date | null,
+): Date | null {
+  return getParcelStage(status, parcel.deliveryStage) ===
+    DeliveryStage.DELIVERED
+    ? (given ?? parcel.deliveredAt)
+    : null;
+}
+
 @Injectable()
 export class AdminParcelService {
   constructor(
@@ -35,6 +49,7 @@ export class AdminParcelService {
     private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
     private readonly parcelProgressService: ParcelProgressService,
     private readonly logisticsRepositoryService: LogisticsRepositoryService,
+    private readonly orderRequestRepositoryService: OrderRequestRepositoryService,
   ) {}
 
   @Transactional()
@@ -99,19 +114,25 @@ export class AdminParcelService {
     }
   }
 
-  /** 다른 박스에 담은 수량까지 더해 주문 수량을 넘지 않는지 본다 */
+  /** 다른 박스에 담았거나 취소·취소 접수한 수량을 빼고 남은 만큼만 담는다 */
   private async assertAssignable(
     orderId: number,
     dto: PostAdminOrderParcelRequest,
   ) {
-    const [items, parcels] = await Promise.all([
+    const [items, parcels, requests] = await Promise.all([
       this.orderRepositoryService.findItemsByOrderId(orderId),
       this.orderParcelRepositoryService.findByOrderIds([orderId]),
+      this.orderRequestRepositoryService.findByOrderIds([orderId]),
     ]);
     const invalid = dto.items.filter(({ orderItemId, quantity }) => {
       const item = items.find((x) => x.id === orderItemId);
 
-      return !item || quantity > getUnassignedQuantity(item, parcels);
+      return (
+        !item ||
+        quantity >
+          getUnassignedQuantity(item, parcels) -
+            getCancelingQuantity(item, requests)
+      );
     });
 
     if (invalid.length > 0) {
@@ -142,13 +163,11 @@ export class AdminParcelService {
     );
 
     for (const parcel of changed) {
-      const deliveryStage = getParcelStage(dto.status, parcel.deliveryStage);
-
       await this.orderParcelRepositoryService.update(parcel.id, {
         status: dto.status,
-        deliveryStage,
+        deliveryStage: getParcelStage(dto.status, parcel.deliveryStage),
         handedOverAt: this.resolveHandedOverAt(parcel, dto.status, now),
-        deliveredAt,
+        deliveredAt: resolveDeliveredAt(parcel, dto.status, deliveredAt),
       });
     }
 
@@ -159,7 +178,11 @@ export class AdminParcelService {
           status: dto.status,
           occurredAt: deliveredAt ?? now,
           adminId,
-          message: this.describeChange(parcel, dto, deliveredAt),
+          message: this.describeChange(
+            parcel,
+            dto,
+            resolveDeliveredAt(parcel, dto.status, deliveredAt),
+          ),
         })),
       );
     }
@@ -170,8 +193,8 @@ export class AdminParcelService {
   }
 
   /**
-   * 취소됐거나 취소·전액 환불이 진행 중인 주문은 새로 내보내지 못한다 (돈과 물건이 같이 나간다).
-   * 이미 나간 박스를 출고 전으로 되돌리는 것도 막는다 — 되돌리면 반송을 기록할 수 없다.
+   * 발송 금지인 박스는 새로 내보내지 못한다 (돈과 물건이 같이 나간다).
+   * 되돌리면 발송 금지가 되는 박스를 출고 전으로 되돌리는 것도 막는다 — 반송을 기록할 수 없다.
    * 나간 박스끼리, 출고 전 단계끼리의 변경은 막지 않는다.
    */
   private async assertCanHandOver(
@@ -179,26 +202,25 @@ export class AdminParcelService {
     orders: OrderEntity[],
     parcels: OrderParcelEntity[],
   ) {
-    const blocked: number[] = [];
-
-    for (const order of orders) {
-      const crosses = parcels.some(
-        (parcel) =>
-          parcel.orderId === order.id &&
-          isHandedOver(parcel.deliveryStage) !==
-            isHandedOver(getParcelStage(status, parcel.deliveryStage)),
-      );
-
-      if (crosses && (await this.parcelProgressService.isClosing(order))) {
-        blocked.push(order.id);
-      }
-    }
+    const crossing = parcels.filter(
+      (parcel) =>
+        isHandedOver(parcel.deliveryStage) !==
+        isHandedOver(getParcelStage(status, parcel.deliveryStage)),
+    );
+    const blockedIds = await this.parcelProgressService.findBlockedParcelIds(
+      orders,
+      crossing.map((parcel) => parcel.id),
+    );
+    const blocked = crossing.filter((x) => blockedIds.includes(x.id));
 
     if (blocked.length > 0) {
       throw new ServiceError(
-        `Orders are canceled or being canceled: ${blocked.join(', ')}`,
+        `Parcels contain canceled items: ${blocked.map((x) => x.id).join(', ')}`,
         ServiceErrorCode.CONFLICT,
-        { orderIds: blocked },
+        {
+          orderIds: [...new Set(blocked.map((x) => x.orderId))],
+          parcelIds: blocked.map((x) => x.id),
+        },
       );
     }
   }
@@ -267,8 +289,9 @@ export class AdminParcelService {
     const {
       parcels: [parcel],
     } = await this.parcelProgressService.lock([parcelId]);
-    const fields: Partial<Pick<OrderParcelEntity, 'carrier' | 'trackingNo'>> =
-      {};
+    const fields: Partial<
+      Pick<OrderParcelEntity, 'carrier' | 'trackingNo' | 'isConfirmationHeld'>
+    > = {};
 
     for (const key of ['carrier', 'trackingNo'] as const) {
       if (dto[key] !== undefined) {
@@ -276,9 +299,13 @@ export class AdminParcelService {
       }
     }
 
+    if (typeof dto.isConfirmationHeld === 'boolean') {
+      fields.isConfirmationHeld = dto.isConfirmationHeld;
+    }
+
     if (Object.keys(fields).length === 0) {
       throw new ServiceError(
-        'carrier or trackingNo is required',
+        'carrier, trackingNo or isConfirmationHeld is required',
         ServiceErrorCode.BAD_REQUEST,
       );
     }
@@ -290,7 +317,7 @@ export class AdminParcelService {
       adminId,
       parcel,
       OrderEventType.PARCEL_UPDATED,
-      `${merged.carrier ?? '-'} / ${merged.trackingNo ?? '-'}`,
+      `${merged.carrier ?? '-'} / ${merged.trackingNo ?? '-'}${merged.isConfirmationHeld ? ' / 구매확정 보류' : ''}`,
     );
   }
 

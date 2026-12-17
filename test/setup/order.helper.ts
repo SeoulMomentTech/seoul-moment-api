@@ -22,6 +22,8 @@ export const ORDER_TABLES = [
   'logistics_order',
   'logistics_setting',
   'refund',
+  'order_request_item',
+  'order_request',
   'order_event',
   'order_parcel_event',
   'order_parcel_item',

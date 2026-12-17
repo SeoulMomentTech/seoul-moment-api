@@ -225,12 +225,6 @@ export class GetAdminLogisticsParcelResponse extends ParcelLogisticsResponse {
   @ApiProperty({ example: 'SM20261217-7K3QX9' })
   orderNumber: string;
 
-  @ApiProperty({
-    description:
-      '발송 금지. 주문이 취소·환불됐거나 진행 중이라 접수·출력·배송 시작이 409 로 막힌다. 접수했으면 접수를 취소한다',
-  })
-  isShippingBlocked: boolean;
-
   @ApiProperty({ enum: ParcelStatus })
   status: ParcelStatus;
 
@@ -261,7 +255,7 @@ export class GetAdminLogisticsParcelResponse extends ParcelLogisticsResponse {
   static fromParcel(
     parcel: OrderParcelEntity,
     order: OrderEntity,
-    logistics: ParcelLogisticsResponse & { isShippingBlocked: boolean },
+    logistics: ParcelLogisticsResponse,
     language?: LanguageCode,
   ): GetAdminLogisticsParcelResponse {
     const { shipping } = order;

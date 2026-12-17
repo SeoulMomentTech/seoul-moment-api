@@ -14,7 +14,6 @@ import {
   OrderEventType,
   OrderStatus,
   PaymentMethod,
-  PurchaseStatus,
 } from '@app/repository/enum/order.enum';
 import { PaymentEventSource } from '@app/repository/enum/payment.enum';
 import { RefundStatus } from '@app/repository/enum/refund.enum';
@@ -24,6 +23,7 @@ import {
   getRefundedAmount,
   isWaitingForPg,
 } from '@app/repository/helper/refund.helper';
+import { OrderRequestRepositoryService } from '@app/repository/service/order-request.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { PaymentRepositoryService } from '@app/repository/service/payment.repository.service';
 import { RefundRepositoryService } from '@app/repository/service/refund.repository.service';
@@ -39,7 +39,16 @@ import { StockReservationService } from '../payment/stock-reservation.service';
 
 /** PG 호출(LINE Pay 조회 + 환불 각 20초 · ECPay 조회 10초 + 동작 두 번 각 20초) + 발표 정정(두 번, 각 15초)보다 넉넉히 */
 const REFUND_LOCK_SECONDS = 120;
-const REFUNDABLE_ORDER_STATUSES = [OrderStatus.PAID, OrderStatus.FAILED];
+/** 모든 상품이 취소됐지만 일부만 돌려준 주문(CANCELED)도 남은 금액을 더 돌려줄 수 있다 */
+const REFUNDABLE_ORDER_STATUSES = [
+  OrderStatus.PAID,
+  OrderStatus.FAILED,
+  OrderStatus.CANCELED,
+];
+/** 승인 직후의 첫 전송이 끝났을 시간 */
+const RESEND_AFTER_MS = 5 * 60_000;
+/** 이 시간이 지나도 못 보내면 자동 전송을 그만두고 사람이 처리한다 */
+const RESEND_UNTIL_MS = 24 * 60 * 60_000;
 /**
  * LINE Pay 가 "환불하지 않았다"고 확정해 준 코드만 실패로 본다
  * (1150 거래 없음 · 1155 잘못된 거래번호 · 1163 환불 기간 만료 · 1164 환불 가능 금액 초과).
@@ -54,6 +63,8 @@ export interface RefundRequestOptions {
   reason?: string;
   /** 생략하면 남은 금액 전부. 결제 금액보다 작으면 부분 환불 */
   amount?: number;
+  /** 이 환불을 만든 취소·반품 접수 */
+  orderRequestId?: number;
 }
 
 /**
@@ -86,6 +97,7 @@ export class RefundService {
     private readonly invoiceAdjustService: InvoiceAdjustService,
     private readonly refundNoticeService: RefundNoticeService,
     private readonly cacheService: CacheService,
+    private readonly orderRequestRepositoryService: OrderRequestRepositoryService,
   ) {}
 
   /**
@@ -106,14 +118,76 @@ export class RefundService {
         ? await this.reuseOpen(adminId, open, refunds, options.amount)
         : await this.create(adminId, order, refunds, options);
 
-      if (refund.isManual) {
-        return refund;
-      }
-
-      return refund.method === PaymentMethod.LINE_PAY
-        ? this.refundLinePay(adminId, refund)
-        : this.refundEcpayCard(adminId, refund);
+      return this.send(adminId, refund);
     });
+  }
+
+  /**
+   * 취소·반품 승인과 한 트랜잭션에서 환불 행만 만든다. 주문 행을 잠근 채 부른다.
+   * 돈을 보내는 일은 커밋한 뒤 sendPrepared 가 한다.
+   */
+  async prepare(
+    adminId: number | null,
+    order: OrderEntity,
+    options: RefundRequestOptions,
+  ): Promise<RefundEntity> {
+    const refunds = await this.refundRepositoryService.findAllByOrderId(
+      order.id,
+    );
+
+    if (getOpenRefund(refunds)) {
+      throw new ServiceError(
+        `Order ${order.id} has an open refund. Finish it first`,
+        ServiceErrorCode.CONFLICT,
+      );
+    }
+
+    return this.create(adminId, order, refunds, options);
+  }
+
+  /**
+   * prepare 로 만든 환불을 보낸다. 그사이 다른 곳에서 끝냈으면 아무것도 하지 않는다.
+   * 던지지 않는다 — 승인은 이미 끝났고, PG 에 못 보낸 환불은 resendUnsent 가 다시 보낸다.
+   */
+  async sendPrepared(adminId: number | null, { id, orderId }: RefundEntity) {
+    try {
+      await this.withLock(orderId, async () => {
+        const refund = await this.refundRepositoryService.findById(id);
+
+        if (refund?.status === RefundStatus.REQUESTED) {
+          await this.send(adminId, refund);
+        }
+      });
+    } catch (error) {
+      this.logger.error(
+        `[환불 전송 실패 — 관리자 처리 필요] orderId=${orderId} ${error}`,
+      );
+    }
+  }
+
+  /** 승인한 환불을 잠금·Redis 장애·ECPay 매입 시간대 때문에 아직 못 보냈으면 다시 보낸다 */
+  async resendUnsent(now: Date = new Date()) {
+    const refunds = await this.refundRepositoryService.findUnsent(
+      new Date(now.getTime() - RESEND_UNTIL_MS),
+      new Date(now.getTime() - RESEND_AFTER_MS),
+    );
+
+    for (const refund of refunds) {
+      await this.sendPrepared(null, refund);
+    }
+  }
+
+  private async send(
+    adminId: number | null,
+    refund: RefundEntity,
+  ): Promise<RefundEntity> {
+    if (refund.isManual) {
+      return refund;
+    }
+
+    return refund.method === PaymentMethod.LINE_PAY
+      ? this.refundLinePay(adminId, refund)
+      : this.refundEcpayCard(adminId, refund);
   }
 
   /**
@@ -186,6 +260,7 @@ export class RefundService {
       }
 
       this.assertNoPgResultPending(refund);
+      this.assertNotResending(refund);
 
       // PG API 가 아니라 사람이 돌려준 환불로 남긴다
       await this.refundRepositoryService.updateUnlessCompleted(refund.id, {
@@ -222,6 +297,8 @@ export class RefundService {
         );
       }
 
+      this.assertNotLinked(open);
+
       if (await this.refundRepositoryService.deleteOpen(open.id)) {
         await this.log(
           open,
@@ -245,7 +322,7 @@ export class RefundService {
 
     this.assertRefundable(order.id, amount, refundable);
 
-    const reason = options.reason?.trim() || null;
+    const reason = options.reason?.trim().slice(0, 500) || null;
     const refund = await this.insert(
       plainToInstance(RefundEntity, {
         orderId: order.id,
@@ -258,6 +335,7 @@ export class RefundService {
           !this.ecpayCardRefundService.supports(payment),
         reason,
         adminId,
+        orderRequestId: options.orderRequestId ?? null,
         attemptCount: 0,
         requestedAt: new Date(),
       }),
@@ -284,6 +362,24 @@ export class RefundService {
     if (!refund.isManual && !neverLeft) {
       throw new ServiceError(
         `Refund of order ${refund.orderId} is still being processed by the PG. Retry it instead`,
+        ServiceErrorCode.CONFLICT,
+      );
+    }
+  }
+
+  /** 자동 전송을 기다리는 환불을 사람이 밖에서 돌려주면 두 번 나간다 */
+  private assertNotResending(refund: RefundEntity) {
+    const age = Date.now() - refund.requestedAt.getTime();
+
+    if (
+      refund.orderRequestId &&
+      refund.status === RefundStatus.REQUESTED &&
+      !refund.isManual &&
+      refund.attemptCount === 0 &&
+      age <= RESEND_UNTIL_MS
+    ) {
+      throw new ServiceError(
+        `Refund of order ${refund.orderId} is sent automatically within 24 hours. Do not refund it outside`,
         ServiceErrorCode.CONFLICT,
       );
     }
@@ -326,6 +422,8 @@ export class RefundService {
       return open;
     }
 
+    this.assertNotLinked(open);
+
     if (open.status === RefundStatus.PROCESSING) {
       throw new ServiceError(
         `Refund of order ${open.orderId} (NT$${open.amount}) has an unknown PG result. Retry it without amount first`,
@@ -353,6 +451,16 @@ export class RefundService {
     );
 
     return this.refundRepositoryService.findById(open.id);
+  }
+
+  /** 취소·반품 승인으로 수량까지 뺀 환불이라 금액만 바꾸거나 없앨 수 없다 */
+  private assertNotLinked(open: RefundEntity) {
+    if (open.orderRequestId) {
+      throw new ServiceError(
+        `Refund of order ${open.orderId} belongs to an approved request. Retry or complete it`,
+        ServiceErrorCode.CONFLICT,
+      );
+    }
   }
 
   private assertRefundable(
@@ -614,10 +722,10 @@ export class RefundService {
   }
 
   /**
-   * 환불 확인 뒤 한 번만 도는 마무리 (한 트랜잭션). 환불 합계가 결제 금액에 닿았을 때에만
-   * 주문을 취소로 바꾸고, 아직 한국에 발주하지 않은 주문이면 잡아 둔 재고를 돌려준다.
-   * shortcut: 부분 환불과 이미 발주한 주문은 재고를 돌려주지 않는다 — 부분 환불은 금액만
-   * 받고 어느 상품인지 모른다. 상품 단위 환불·회수 후 재입고(명세 §7.4)를 만들 때 잇는다.
+   * 환불 확인 뒤 한 번만 도는 마무리 (한 트랜잭션). 환불 합계가 결제 금액에 닿았거나 모든
+   * 상품이 취소됐을 때에만 주문을 취소로 바꾸고, 아직 잡고 있는 재고를 돌려준다.
+   * 상품 단위 취소의 재고는 승인할 때 이미 돌려줬다. 금액만 정한 부분 환불은 어느 상품인지
+   * 몰라 돌려주지 않고, 수령 뒤 반품의 재입고는 2차에서 만든다.
    */
   @Transactional()
   private async complete(
@@ -646,7 +754,7 @@ export class RefundService {
     ]);
     const isFull = getRefundedAmount(refunds) >= payment.amount;
 
-    if (isFull) {
+    if (isFull || (await this.isAllCanceled(order.id))) {
       await this.cancelOrder(order);
     }
 
@@ -661,14 +769,23 @@ export class RefundService {
     return this.refundRepositoryService.findById(refund.id);
   }
 
-  private async cancelOrder(order: OrderEntity) {
-    if (order.purchaseStatus === PurchaseStatus.NOT_ORDERED) {
-      await this.stockReservationService.release(order);
-    }
+  private async isAllCanceled(orderId: number): Promise<boolean> {
+    const items = await this.orderRepositoryService.findItemsByOrderId(orderId);
 
+    return items.every((item) => item.canceledQuantity >= item.quantity);
+  }
+
+  /** 주문을 잠근 트랜잭션 안에서 부른다 */
+  async cancelOrder(order: OrderEntity) {
+    await this.stockReservationService.release(order);
     await this.orderRepositoryService.updateOrder(order.id, {
       status: OrderStatus.CANCELED,
     });
+    await this.orderRequestRepositoryService.closeOpen(
+      order.id,
+      '주문 전체가 취소됨',
+      new Date(),
+    );
   }
 
   /**

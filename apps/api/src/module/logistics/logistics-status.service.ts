@@ -255,7 +255,7 @@ export class LogisticsStatusService {
     // 조회로 안 수령은 언제 일어났는지 몰라 시각으로 앞뒤를 가릴 수 없다.
     // 이미 수령한 박스는 '매장 도착' 같은 정상 진행 알림으로 되돌리지 않는다
     const isBeforeDelivery =
-      parcel.status === ParcelStatus.DELIVERED &&
+      parcel.deliveryStage === DeliveryStage.DELIVERED &&
       !!status &&
       status !== ParcelStatus.DELIVERED &&
       !PROBLEM_PARCEL_STATUSES.includes(status);
@@ -379,31 +379,56 @@ export class LogisticsStatusService {
     ]);
   }
 
+  /** 상태는 같아도 고칠 것이 있는지 */
+  private async needsUpdate(
+    row: LogisticsOrderEntity,
+    { status, deliveryStage, deliveredAt }: OrderParcelEntity,
+    { code, occurredAt }: LogisticsSignal,
+  ): Promise<boolean> {
+    // 관리자가 받은 박스에 먼저 적은 이상을 운송사도 알리면 수령을 취소한다
+    if (status !== ParcelStatus.DELIVERED) {
+      return deliveryStage === DeliveryStage.DELIVERED;
+    }
+
+    // 관리자가 적은 수령일은 그대로 두고, 조회한 시각으로 채운 것만 실제 시각으로 고친다
+    return (
+      !deliveredAt ||
+      (deliveredAt > occurredAt &&
+        (await this.orderParcelRepositoryService.hasLogisticsEvent(
+          row.id,
+          code,
+          deliveredAt,
+        )))
+    );
+  }
+
   private async updateParcel(
     row: LogisticsOrderEntity,
     parcel: OrderParcelEntity,
     status: ParcelStatus,
-    { code, occurredAt }: LogisticsSignal,
+    signal: LogisticsSignal,
   ) {
+    const { occurredAt } = signal;
     const isDelivered = status === ParcelStatus.DELIVERED;
 
-    if (status === parcel.status) {
-      if (!isDelivered) {
-        return;
-      }
+    if (
+      status === parcel.status &&
+      !(await this.needsUpdate(row, parcel, signal))
+    ) {
+      return;
+    }
 
-      // 관리자가 적은 수령일은 그대로 두고, 조회한 시각으로 채운 것만 실제 시각으로 고친다
-      const isCorrection =
-        parcel.deliveredAt > occurredAt &&
-        (await this.orderParcelRepositoryService.hasLogisticsEvent(
-          row.id,
-          code,
-          parcel.deliveredAt,
-        ));
+    // 받은 뒤 관리자가 적은 파손·이상은 그대로 두고, 모르던 수령일만 채운다
+    if (
+      isDelivered &&
+      parcel.deliveryStage === DeliveryStage.DELIVERED &&
+      parcel.status !== ParcelStatus.DELIVERED
+    ) {
+      await this.orderParcelRepositoryService.update(parcel.id, {
+        deliveredAt: parcel.deliveredAt ?? occurredAt,
+      });
 
-      if (parcel.deliveredAt && !isCorrection) {
-        return;
-      }
+      return;
     }
 
     // 운송사가 수령 뒤에 다른 상태를 알리면 수령한 것이 아니다 (2067 → 2053)

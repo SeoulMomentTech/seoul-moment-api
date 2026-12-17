@@ -166,7 +166,7 @@ export class AdminOrderController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @ResponseException(
     HttpStatus.CONFLICT,
-    '없는 주문 / 결제 완료가 아닌 주문 / 박스로 나눈 주문',
+    '없는 주문 / 결제 완료가 아닌 주문 / 박스로 나눈 주문 / 취소 중이거나 취소 접수가 남은 주문을 국내배송으로 넘기거나 그 전으로 되돌리려 함 (data.orderIds)',
   )
   @ResponseException(
     HttpStatus.BAD_REQUEST,

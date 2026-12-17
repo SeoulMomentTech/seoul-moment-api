@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { Between, IsNull, Not, Repository } from 'typeorm';
 
 import { RefundEntity } from '../entity/refund.entity';
 import { RefundStatus } from '../enum/refund.enum';
@@ -22,6 +22,21 @@ export class RefundRepositoryService {
 
   async findById(id: number): Promise<RefundEntity | null> {
     return this.refundRepository.findOneBy({ id });
+  }
+
+  /** 취소·반품 승인으로 만들었는데 아직 한 번도 PG 에 보내지 못한 환불 */
+  async findUnsent(from: Date, to: Date): Promise<RefundEntity[]> {
+    return this.refundRepository.find({
+      where: {
+        status: RefundStatus.REQUESTED,
+        isManual: false,
+        attemptCount: 0,
+        orderRequestId: Not(IsNull()),
+        requestedAt: Between(from, to),
+      },
+      order: { id: 'ASC' },
+      take: 100,
+    });
   }
 
   async save(entity: RefundEntity): Promise<RefundEntity> {

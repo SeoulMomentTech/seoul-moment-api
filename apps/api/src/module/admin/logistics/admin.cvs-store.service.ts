@@ -167,6 +167,7 @@ export class AdminCvsStoreService {
       registration.channel,
       store.storeId,
       {
+        MerchantID: registration.merchantId,
         AllPayLogisticsID: registration.logisticsId,
         CVSPaymentNo: registration.cvsPaymentNo ?? '',
         ...(registration.cvsValidationNo

@@ -168,6 +168,19 @@ export class ParcelLogisticsResponse {
   })
   weightG: number | null;
 
+  @ApiProperty({
+    description:
+      '발송 금지. 주문이 취소·환불됐거나 진행 중이거나, 취소했거나 취소 접수된 상품이 아직 담겨 있다. ' +
+      '접수·출력·배송 시작이 409 로 막힌다. 접수했으면 접수를 취소하고 박스를 지운 뒤 남은 상품만 다시 담는다',
+  })
+  isShippingBlocked: boolean;
+
+  @ApiProperty({
+    description:
+      '자동 구매확정을 보류한 박스인지. PATCH /admin/order/parcel/:parcelId 로 바꾼다',
+  })
+  isConfirmationHeld: boolean;
+
   @ApiPropertyOptional({
     description: '마지막 접수 기록. 접수한 적이 없으면 null',
     type: ParcelRegistrationResponse,
@@ -181,8 +194,4 @@ export class ParcelLogisticsResponse {
     type: [ParcelChannelResponse],
   })
   channels: ParcelChannelResponse[];
-
-  static of(fields: ParcelLogisticsResponse): ParcelLogisticsResponse {
-    return plainToInstance(this, fields);
-  }
 }

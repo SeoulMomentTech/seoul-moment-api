@@ -186,6 +186,37 @@ export class OrderItemEntity extends CommonEntity {
   })
   packageHeightCm: number | null;
 
+  @Column('int', {
+    name: 'canceled_quantity',
+    nullable: false,
+    default: 0,
+    comment: '승인된 취소(CN) 수량. 보낼 수량에서 뺀다',
+  })
+  canceledQuantity: number;
+
+  @Column('int', {
+    name: 'returned_quantity',
+    nullable: false,
+    default: 0,
+    comment: '승인된 반품(RF) 수량',
+  })
+  returnedQuantity: number;
+
+  @Column('int', {
+    name: 'confirmed_quantity',
+    nullable: false,
+    default: 0,
+    comment: '자동 구매확정된 수량',
+  })
+  confirmedQuantity: number;
+
+  @Column('timestamptz', {
+    name: 'confirmed_at',
+    nullable: true,
+    comment: '마지막으로 구매확정된 시각',
+  })
+  confirmedAt: Date | null;
+
   @ManyToOne(() => OrderEntity, (order) => order.items, {
     onDelete: 'CASCADE',
     createForeignKeyConstraints: process.env.NODE_ENV !== 'test',

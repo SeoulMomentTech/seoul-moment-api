@@ -180,8 +180,9 @@ export class UserOrderController {
   @Post(':id(\\d+)/cancel-request')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
-    summary: '취소·계약해제 신청 (통지 접수)',
+    summary: '주문 전체 취소·계약해제 신청 (통지 접수)',
     description:
+      '상품·수량을 골라 취소하는 새 화면은 POST /user/order/:id/cancel 을 쓴다. 이 API 는 주문 전체를 한 번에 취소하는 기존 경로다. ' +
       '결제 완료(PAID) 주문이면 24시간 경과·한국 발주·해외배송·수령 여부와 무관하게 접수된다. ' +
       '접수 시각을 남기고 한국 발주를 막는다. 결제 후 24시간 안이고 아직 한국에 발주하지 않은 주문이면 접수와 함께 자동으로 환불을 시작한다 ' +
       '(LINE Pay·ECPay 카드는 바로 환불, ECPay ATM·편의점 결제는 환불 요청만 만들어지고 관리자가 처리) — 응답은 그대로 204 이니 주문 상세를 다시 불러 refund 를 본다. ' +

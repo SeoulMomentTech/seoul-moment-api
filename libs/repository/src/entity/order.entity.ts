@@ -265,15 +265,15 @@ export class OrderEntity extends CommonEntity {
   invoice: OrderInvoiceEntity;
 
   /**
-   * SM{yyMMdd}{난수 8자리}. 순번이 드러나지 않게 id 를 쓰지 않는다. 날짜는 대만 날짜다.
+   * SM{yyMMdd}{난수 8자리}, 취소 접수는 CN, 반품 접수는 RF. 순번이 드러나지 않게 id 를 쓰지 않는다. 날짜는 대만 날짜다.
    * 난수라 겹칠 수 있으니 쓰는 쪽이 빈 번호인지 확인한다.
    */
-  static buildOrderNumber(baseDate: Date): string {
+  static buildOrderNumber(baseDate: Date, prefix = 'SM'): string {
     const yymmdd = new Date(baseDate.getTime() + 8 * 60 * 60 * 1000)
       .toISOString()
       .slice(2, 10)
       .replace(/-/g, '');
 
-    return `SM${yymmdd}${String(randomInt(1e8)).padStart(8, '0')}`;
+    return `${prefix}${yymmdd}${String(randomInt(1e8)).padStart(8, '0')}`;
   }
 }

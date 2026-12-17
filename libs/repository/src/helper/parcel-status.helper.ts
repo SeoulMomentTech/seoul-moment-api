@@ -140,14 +140,20 @@ const STAGE: Record<ParcelStatus, DeliveryStage | null> = {
   LOGISTICS_CREATE_FAILED: null,
 };
 
-/** 수령 완료였다가 이상 상태가 되면 수령을 취소한 것이라 배송 중으로 돌아간다 */
+/** 받은 뒤에 알게 된 문제. 수령은 그대로이고 자동 구매확정만 멈춘다 */
+const AFTER_RECEIPT = [
+  ParcelStatus.PACKAGE_DAMAGED,
+  ParcelStatus.DELIVERY_EXCEPTION,
+];
+
+/** 수령 완료였다가 분실·지연 같은 상태가 되면 수령을 취소한 것이라 배송 중으로 돌아간다 */
 export function getParcelStage(
   status: ParcelStatus,
   current: DeliveryStage,
 ): DeliveryStage {
   return (
     STAGE[status] ??
-    (current === DeliveryStage.DELIVERED
+    (current === DeliveryStage.DELIVERED && !AFTER_RECEIPT.includes(status)
       ? DeliveryStage.LOCAL_DELIVERY
       : current)
   );
@@ -174,15 +180,18 @@ export function isHandedOver(stage: DeliveryStage): boolean {
   );
 }
 
-/** 아직 박스에 담지 않은 수량 */
+/** 아직 박스에 담지 않은 수량. 취소한 수량은 담을 일이 없다 */
 export function getUnassignedQuantity(
-  item: Pick<OrderItemEntity, 'id' | 'quantity'>,
+  item: Pick<OrderItemEntity, 'id' | 'quantity' | 'canceledQuantity'>,
   parcels: OrderParcelEntity[],
 ): number {
   return parcels
     .flatMap((parcel) => parcel.items)
     .filter((x) => x.orderItemId === item.id)
-    .reduce((left, x) => left - x.quantity, item.quantity);
+    .reduce(
+      (left, x) => left - x.quantity,
+      item.quantity - item.canceledQuantity,
+    );
 }
 
 /** 박스로 나눈 주문의 수령 시각 = 마지막 박스의 것. 하나라도 모르면 null */
@@ -208,6 +217,48 @@ const NOT_STARTED = [
   ParcelStatus.LOGISTICS_CREATE_FAILED,
 ];
 
+/** 물건이 움직이기 시작한 박스인지 */
+export function isParcelStarted(
+  parcel: Pick<OrderParcelEntity, 'status' | 'deliveryStage'>,
+): boolean {
+  return (
+    !NOT_STARTED.includes(parcel.status) ||
+    parcel.deliveryStage !== DeliveryStage.PREPARING_ORDER
+  );
+}
+
+/**
+ * 취소한 수량만 남은 박스는 주문의 배송 단계를 붙잡지 않는다. 같은 상품을 여러 박스에
+ * 나눠 담았으면 덜 나아간 박스의 것이 취소됐다고 본다 (취소는 안 보낸 것부터 빠진다).
+ */
+export function excludeCanceledParcels(
+  items: OrderItemEntity[],
+  parcels: OrderParcelEntity[],
+): OrderParcelEntity[] {
+  const stages = Object.values(DeliveryStage);
+  const left = new Map(
+    items.map((item) => [item.id, item.quantity - item.canceledQuantity]),
+  );
+  const live = new Set<number>();
+  const furthestFirst = [...parcels].sort(
+    (a, b) => stages.indexOf(b.deliveryStage) - stages.indexOf(a.deliveryStage),
+  );
+
+  for (const parcel of furthestFirst) {
+    for (const { orderItemId, quantity } of parcel.items) {
+      const rest = left.get(orderItemId) ?? 0;
+
+      if (rest > 0) {
+        live.add(parcel.id);
+      }
+
+      left.set(orderItemId, rest - quantity);
+    }
+  }
+
+  return parcels.filter((parcel) => live.has(parcel.id));
+}
+
 /**
  * 박스로 계산한 주문의 배송 단계. 가장 뒤처진 박스를 따르므로 모두 수령해야 배송 완료다.
  * 담지 않은 상품이 남았으면 지금 단계(담지 않은 상품의 단계)보다 앞서가지 않는다.
@@ -219,11 +270,7 @@ export function getOrderStageFromParcels(
   items: OrderItemEntity[],
   parcels: OrderParcelEntity[],
 ): DeliveryStage {
-  const started = parcels.some(
-    (x) =>
-      !NOT_STARTED.includes(x.status) ||
-      x.deliveryStage !== DeliveryStage.PREPARING_ORDER,
-  );
+  const started = parcels.some(isParcelStarted);
 
   if (current === DeliveryStage.ORDER_CONFIRMED && !started) {
     return current;

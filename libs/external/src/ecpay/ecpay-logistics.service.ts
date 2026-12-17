@@ -99,7 +99,7 @@ export class ExternalEcpayLogisticsService {
     );
   }
 
-  /** 7-ELEVEN C2C 접수 취소 (7412). 다른 채널은 취소 API 가 없다 */
+  /** 7-ELEVEN C2C 접수 취소 (7412). 접수한 상점(MerchantID)으로 보낸다. 다른 채널은 취소 API 가 없다 */
   async cancel(
     subType: string,
     fields: Record<string, string>,
@@ -120,6 +120,7 @@ export class ExternalEcpayLogisticsService {
           ReceiverStoreID: storeId,
         })
       : this.command('/Helper/UpdateShipmentInfo', subType, {
+          MerchantID: fields.MerchantID,
           AllPayLogisticsID: fields.AllPayLogisticsID,
           ReceiverStoreID: storeId,
         });

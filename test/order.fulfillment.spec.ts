@@ -1275,7 +1275,7 @@ describe('주문 현황·발주 (E2E)', () => {
       expect(detail.deliveredAt).toBe(last);
 
       // When — 수령 오인식이라 되돌린다
-      await setStatus([parcels[1]], 'DELIVERY_EXCEPTION').expect(204);
+      await setStatus([parcels[1]], 'SHIPPED').expect(204);
 
       // Then
       const reverted = (await userGetOrder(token, orderId)).body.data;
@@ -1285,7 +1285,7 @@ describe('주문 현황·발주 (E2E)', () => {
       const admin = (await adminGet(`/${orderId}`)).body.data;
       expect(admin.delivery.parcelEvents[0]).toMatchObject({
         parcelId: parcels[1],
-        status: 'DELIVERY_EXCEPTION',
+        status: 'SHIPPED',
       });
       expect(admin.delivery.parcelEvents[0].message).toContain(last);
     });
@@ -1345,7 +1345,7 @@ describe('주문 현황·발주 (E2E)', () => {
       expect(given.status).toBe(409);
 
       // 박스를 되돌리면 주문도 따라 내려간다
-      await setStatus([parcelId], 'DELIVERY_EXCEPTION').expect(204);
+      await setStatus([parcelId], 'SHIPPED').expect(204);
       const reverted = (await userGetOrder(token, orderId)).body.data;
       expect(reverted.deliveryStage).toBe('LOCAL_DELIVERY');
     });

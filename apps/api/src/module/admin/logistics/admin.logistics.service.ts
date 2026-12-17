@@ -63,10 +63,6 @@ export class AdminLogisticsService {
       orders,
       parcels,
     );
-    const blocked = await this.parcelProgressService.findBlockedParcelIds(
-      orders,
-      parcels,
-    );
 
     return [
       logistics.map((info) => {
@@ -75,7 +71,7 @@ export class AdminLogisticsService {
         return GetAdminLogisticsParcelResponse.fromParcel(
           parcel,
           orders.find((order) => order.id === parcel.orderId),
-          { ...info, isShippingBlocked: blocked.includes(info.parcelId) },
+          info,
           language,
         );
       }),

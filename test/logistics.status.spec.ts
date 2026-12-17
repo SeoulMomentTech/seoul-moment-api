@@ -194,6 +194,45 @@ describe('ECPay 배송 상태 알림 (e2e)', () => {
     },
   );
 
+  it('받은 뒤 관리자가 적은 파손은 늦은 알림이 지우지 않고, 모르던 수령일만 채운다', async () => {
+    // Given
+    const { orderId, parcelId, row } = await registered();
+
+    await admin.setStatus(parcelId, 'DELIVERED');
+    await admin.setStatus(parcelId, 'PACKAGE_DAMAGED');
+
+    // When - 매장 도착과 수령 알림이 뒤늦게 온다
+    await notify(row, '2073', '5 10:00:00').expect(200);
+    await notify(row, '2067', '5 18:30:00').expect(200);
+
+    // Then
+    const { stage, parcel } = await parcelOf(orderId);
+
+    expect(stage).toBe('DELIVERED');
+    expect(parcel).toMatchObject({
+      status: 'PACKAGE_DAMAGED',
+      deliveredAt: '2026-12-15T10:30:00.000Z',
+    });
+  });
+
+  it('관리자가 먼저 배송 이상으로 바꾼 박스도 매장의 수령 취소(2053)를 받으면 수령일을 지운다', async () => {
+    const { orderId, parcelId, row } = await registered();
+
+    await notify(row, '2067', '5 18:30:00').expect(200);
+    await admin.setStatus(parcelId, 'DELIVERY_EXCEPTION');
+    expect((await parcelOf(orderId)).stage).toBe('DELIVERED');
+
+    await notify(row, '2053', '5 19:00:00').expect(200);
+
+    const { stage, parcel } = await parcelOf(orderId);
+
+    expect(stage).toBe('LOCAL_DELIVERY');
+    expect(parcel).toMatchObject({
+      status: 'DELIVERY_EXCEPTION',
+      deliveredAt: null,
+    });
+  });
+
   it('박스 2개 중 하나만 수령하면 주문은 배송 중이다', async () => {
     // Given
     const { orderId, row } = await registered('UNIMARTC2C', {

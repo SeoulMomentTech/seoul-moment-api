@@ -73,7 +73,7 @@ export class AdminParcelController {
   @ResponseException(HttpStatus.NOT_FOUND, '없는 박스')
   @ResponseException(
     HttpStatus.CONFLICT,
-    '취소됐거나 취소 접수·전액 환불이 진행 중인 주문의 박스를 출고하거나 출고 전으로 되돌리려 함 (data.orderIds)',
+    '취소됐거나 취소 중인 주문의 박스, 또는 취소(접수 포함)한 상품이 든 박스를 출고하거나 출고 전으로 되돌리려 함 (data.orderIds, data.parcelIds)',
   )
   @ResponseException(
     HttpStatus.BAD_REQUEST,
@@ -91,8 +91,9 @@ export class AdminParcelController {
 
   @Patch('parcel/:parcelId(\\d+)')
   @ApiOperation({
-    summary: '박스 운송사 · 운송장 입력',
-    description: '보낸 필드만 고친다. 박스 상태는 바뀌지 않는다.',
+    summary: '박스 운송사 · 운송장 · 구매확정 보류',
+    description:
+      '보낸 필드만 고친다. 박스 상태는 바뀌지 않는다. isConfirmationHeld 를 true 로 두면 이 박스의 자동 구매확정이 멈추고, false 로 풀면 원래 수령일로 확정된다.',
   })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ResponseException(HttpStatus.NOT_FOUND, '없는 박스')

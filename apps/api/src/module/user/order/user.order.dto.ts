@@ -1,9 +1,11 @@
 import { OrderItemEntity } from '@app/repository/entity/order-item.entity';
 import { OrderParcelEntity } from '@app/repository/entity/order-parcel.entity';
+import { OrderRequestEntity } from '@app/repository/entity/order-request.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { PaymentEntity } from '@app/repository/entity/payment.entity';
 import { RefundEntity } from '@app/repository/entity/refund.entity';
 import { LanguageCode } from '@app/repository/enum/language.enum';
+import { OrderRequestKind } from '@app/repository/enum/order-request.enum';
 import {
   DeliveryStage,
   OrderStatus,
@@ -13,6 +15,11 @@ import {
   UserOrderListFilter,
 } from '@app/repository/enum/order.enum';
 import { RefundStatus } from '@app/repository/enum/refund.enum';
+import {
+  getCancelKind,
+  getConfirmsAt,
+  getItemQuantity,
+} from '@app/repository/helper/order-quantity.helper';
 import {
   canRequestCancel,
   getDeliveryStageLabel,
@@ -50,6 +57,7 @@ import {
   GetOrderInvoiceResponse,
   UserOrderInvoiceRequest,
 } from '../../invoice/invoice.dto';
+import { OrderRequestResponse } from '../../order-request/order-request.dto';
 import { GetOrderPaymentResponse } from '../../payment/payment.dto';
 import {
   GetDispatchInfoResponse,
@@ -471,8 +479,24 @@ export class GetUserOrderItemResponse {
   })
   dispatch: GetDispatchInfoResponse | null;
 
+  @ApiProperty({
+    description: '취소가 확정된 수량. quantity 는 주문한 수량 그대로다',
+    example: 0,
+  })
+  canceledQuantity: number;
+
+  @ApiProperty({ description: '반품이 승인된 수량', example: 0 })
+  returnedQuantity: number;
+
+  @ApiProperty({ description: '자동 구매확정된 수량', example: 0 })
+  confirmedQuantity: number;
+
   static from(entity: OrderItemEntity, language?: LanguageCode) {
-    return plainToInstance(this, {
+    return plainToInstance(this, this.toPlain(entity, language));
+  }
+
+  static toPlain(entity: OrderItemEntity, language?: LanguageCode) {
+    return {
       orderItemId: entity.id,
       productItemId: entity.productItemId,
       brandId: entity.brandId,
@@ -485,7 +509,84 @@ export class GetUserOrderItemResponse {
       quantity: entity.quantity,
       totalPrice: entity.totalPrice,
       dispatch: GetDispatchInfoResponse.from(entity, language),
+      canceledQuantity: entity.canceledQuantity,
+      returnedQuantity: entity.returnedQuantity,
+      confirmedQuantity: entity.confirmedQuantity,
+    };
+  }
+}
+
+export class GetUserOrderDetailItemResponse extends GetUserOrderItemResponse {
+  @ApiProperty({
+    description: '처리를 기다리는 취소·반품 접수 수량',
+    example: 0,
+  })
+  requestedQuantity: number;
+
+  @ApiProperty({
+    description:
+      '지금 취소(CN)를 신청할 수 있는 수량. 0 이면 취소 버튼을 숨긴다',
+    example: 2,
+  })
+  cancelableQuantity: number;
+
+  @ApiPropertyOptional({
+    description:
+      'cancelableQuantity 를 모두 취소할 때의 처리 방법. 수량을 줄이거나 다른 상품과 함께 신청하면 달라질 수 있으니 확정 문구는 cancel/preview 로 정한다. 취소할 수 없으면 null',
+    enum: OrderRequestKind,
+    nullable: true,
+  })
+  cancelKind: OrderRequestKind | null;
+
+  @ApiProperty({
+    description:
+      '지금 반품(RF)을 신청할 수 있는 수량 (수령한 만큼). 0 이면 반품 버튼을 숨긴다',
+    example: 0,
+  })
+  returnableQuantity: number;
+
+  @ApiPropertyOptional({
+    description:
+      'RETURN 기한 안의 반품 / PRODUCT_ISSUE 기한(수령 다음 날부터 7일)이 지나 하자·오배송 등 상품 문제만 접수 / 신청할 수 없으면 null',
+    enum: [OrderRequestKind.RETURN, OrderRequestKind.PRODUCT_ISSUE],
+    nullable: true,
+  })
+  returnKind: OrderRequestKind | null;
+
+  static toList(
+    order: OrderEntity,
+    parcels: OrderParcelEntity[],
+    requests: OrderRequestEntity[],
+    language?: LanguageCode,
+  ) {
+    const now = new Date();
+
+    return (order.items ?? []).map((item) => {
+      const state = getItemQuantity(order, item, parcels, requests, now);
+      const { cancelable, returnable } = state;
+
+      return {
+        ...this.toPlain(item, language),
+        requestedQuantity: state.requested,
+        cancelableQuantity: cancelable,
+        cancelKind:
+          cancelable > 0
+            ? getCancelKind(order, item, parcels, state, cancelable, now)
+            : null,
+        returnableQuantity: returnable,
+        returnKind: this.toReturnKind(returnable, state.returnableInTime),
+      };
     });
+  }
+
+  private static toReturnKind(returnable: number, inTime: number) {
+    if (returnable === 0) {
+      return null;
+    }
+
+    return inTime > 0
+      ? OrderRequestKind.RETURN
+      : OrderRequestKind.PRODUCT_ISSUE;
   }
 }
 
@@ -595,6 +696,14 @@ export class GetUserOrderParcelResponse {
   })
   deliveredAt: Date | null;
 
+  @ApiPropertyOptional({
+    description:
+      '자동 구매확정 시각이자 기한 안 반품 마감 (수령 다음 날부터 7일이 지난 대만 0시). 수령일을 모르거나 확정이 보류된 박스, 취소됐거나 취소 중인 주문이면 null',
+    nullable: true,
+    example: '2026-12-24T16:00:00.000Z',
+  })
+  confirmsAt: Date | null;
+
   @ApiProperty({
     description: '담긴 상품과 수량. 한 상품이 여러 박스에 나뉠 수 있다',
     type: [GetUserOrderParcelItemResponse],
@@ -603,10 +712,12 @@ export class GetUserOrderParcelResponse {
 
   /** parcels 는 한 주문의 박스 전부 (만든 순) */
   static toList(
+    order: OrderEntity,
     parcels: OrderParcelEntity[],
-    shippingType?: ShippingType,
     language?: LanguageCode,
   ) {
+    const shippingType = order.shipping?.shippingType;
+
     return parcels.map((parcel, index) => ({
       parcelId: parcel.id,
       boxNo: index + 1,
@@ -616,6 +727,13 @@ export class GetUserOrderParcelResponse {
       trackingNo: parcel.trackingNo ?? null,
       handedOverAt: parcel.handedOverAt ?? null,
       deliveredAt: parcel.deliveredAt ?? null,
+      confirmsAt:
+        isConfirmable(order) &&
+        parcel.status === ParcelStatus.DELIVERED &&
+        parcel.deliveredAt &&
+        !parcel.isConfirmationHeld
+          ? getConfirmsAt(parcel.deliveredAt)
+          : null,
       items: parcel.items.map(({ orderItemId, quantity }) => ({
         orderItemId,
         quantity,
@@ -647,6 +765,11 @@ export class GetUserOrderRefundResponse {
     nullable: true,
   })
   completedAt: Date | null;
+}
+
+/** 취소됐거나 전체 취소가 접수된 주문은 자동 구매확정 대상이 아니다 */
+function isConfirmable(order: OrderEntity): boolean {
+  return order.status === OrderStatus.PAID && !order.cancellationRequestedAt;
 }
 
 function toDeliveryStage(entity: OrderEntity, language?: LanguageCode) {
@@ -830,8 +953,24 @@ export class GetUserOrderResponse {
   })
   invoice: GetOrderInvoiceResponse | null;
 
-  @ApiProperty({ description: '주문 라인', type: [GetUserOrderItemResponse] })
-  items: GetUserOrderItemResponse[];
+  @ApiProperty({
+    description: '주문 라인',
+    type: [GetUserOrderDetailItemResponse],
+  })
+  items: GetUserOrderDetailItemResponse[];
+
+  @ApiProperty({
+    description: '상품 단위 취소(CN)·반품(RF) 접수 (최신순)',
+    type: [OrderRequestResponse],
+  })
+  requests: OrderRequestResponse[];
+
+  @ApiPropertyOptional({
+    description:
+      '박스를 나누지 않은 주문의 자동 구매확정 시각. 박스가 있으면 null 이고 parcels[].confirmsAt 을 본다',
+    nullable: true,
+  })
+  confirmsAt: Date | null;
 
   @ApiProperty({
     description:
@@ -850,6 +989,7 @@ export class GetUserOrderResponse {
     language?: LanguageCode,
     refunds: RefundEntity[] = [],
     parcels: OrderParcelEntity[] = [],
+    requests: OrderRequestEntity[] = [],
   ) {
     const refund = refunds[refunds.length - 1];
 
@@ -879,16 +1019,34 @@ export class GetUserOrderResponse {
       invoice: entity.invoice
         ? GetOrderInvoiceResponse.from(entity.invoice)
         : null,
-      items: (entity.items ?? []).map((item) =>
-        GetUserOrderItemResponse.from(item, language),
-      ),
-      parcels: GetUserOrderParcelResponse.toList(
-        parcels,
-        entity.shipping?.shippingType,
-        language,
+      ...this.toProgress(entity, parcels, requests, language),
+      requests: requests.map((request) =>
+        OrderRequestResponse.toPlain(request, refunds),
       ),
       shipping: this.toShipping(entity),
     });
+  }
+
+  /** 상품과 박스가 어디까지 진행됐는지 */
+  private static toProgress(
+    entity: OrderEntity,
+    parcels: OrderParcelEntity[],
+    requests: OrderRequestEntity[],
+    language?: LanguageCode,
+  ) {
+    return {
+      items: GetUserOrderDetailItemResponse.toList(
+        entity,
+        parcels,
+        requests,
+        language,
+      ),
+      parcels: GetUserOrderParcelResponse.toList(entity, parcels, language),
+      confirmsAt:
+        isConfirmable(entity) && parcels.length === 0 && entity.deliveredAt
+          ? getConfirmsAt(entity.deliveredAt)
+          : null,
+    };
   }
 
   private static toCancellation(entity: OrderEntity) {
@@ -1113,11 +1271,7 @@ export class GetUserOrderListItemResponse {
       representativeImageUrl: first?.imageUrlSnapshot ?? null,
       representativeOptionText: first?.optionTextSnapshot ?? null,
       itemCount: entity.items?.length ?? 0,
-      parcels: GetUserOrderParcelResponse.toList(
-        parcels,
-        entity.shipping?.shippingType,
-        language,
-      ),
+      parcels: GetUserOrderParcelResponse.toList(entity, parcels, language),
       items: (entity.items ?? []).map((item) =>
         GetUserOrderItemResponse.from(item, language),
       ),

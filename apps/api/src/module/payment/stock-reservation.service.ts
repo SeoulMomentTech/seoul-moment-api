@@ -2,6 +2,11 @@ import { ServiceErrorCode } from '@app/common/exception/dto/exception.dto';
 import { ServiceError } from '@app/common/exception/service.error';
 import { OrderItemEntity } from '@app/repository/entity/order-item.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
+import {
+  getHandedOverQuantity,
+  isPurchased,
+} from '@app/repository/helper/order-quantity.helper';
+import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { ProductRepositoryService } from '@app/repository/service/product.repository.service';
 import { Injectable } from '@nestjs/common';
@@ -21,6 +26,7 @@ export class StockReservationService {
   constructor(
     private readonly orderRepositoryService: OrderRepositoryService,
     private readonly productRepositoryService: ProductRepositoryService,
+    private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
   ) {}
 
   /**
@@ -71,19 +77,53 @@ export class StockReservationService {
     order.stockReserved = true;
   }
 
-  /** 재고를 잡고 있었다면 돌려준다 */
+  /** 재고를 잡고 있었다면 돌려준다. 이미 내보냈거나 취소하며 돌려준 수량은 뺀다 */
   @Transactional()
   async release(order: OrderEntity): Promise<void> {
     if (!order.stockReserved) {
       return;
     }
 
-    await this.increase(await this.loadItemsInLockOrder(order.id));
+    await this.releaseItems(order);
 
     await this.orderRepositoryService.updateOrder(order.id, {
       stockReserved: false,
     });
     order.stockReserved = false;
+  }
+
+  /**
+   * 취소한 수량만큼 돌려준다. 생략하면 남은 전부. 취소 수량을 주문상품에 더하기 전에 부른다.
+   * 한국에 이미 발주한 상품과 운송사에 넘긴 수량은 우리 재고로 돌아오지 않는다.
+   */
+  @Transactional()
+  async releaseItems(
+    order: OrderEntity,
+    canceling?: { orderItemId: number; quantity: number }[],
+  ): Promise<void> {
+    if (!order.stockReserved) {
+      return;
+    }
+
+    const parcels = await this.orderParcelRepositoryService.findByOrderIds([
+      order.id,
+    ]);
+
+    for (const item of await this.loadItemsInLockOrder(order.id)) {
+      const wanted = canceling
+        ? (canceling.find((x) => x.orderItemId === item.id)?.quantity ?? 0)
+        : item.quantity;
+      const quantity = Math.min(
+        wanted,
+        item.quantity -
+          item.canceledQuantity -
+          getHandedOverQuantity(order, item, parcels),
+      );
+
+      if (quantity > 0 && !isPurchased(order, item, parcels)) {
+        await this.increase([{ ...item, quantity }]);
+      }
+    }
   }
 
   /** 잡아 보고 모자라면 false. 결제가 이미 끝난 뒤(늦은 통지)에 쓴다 */
@@ -105,7 +145,9 @@ export class StockReservationService {
   }
 
   /** 상품이 삭제돼 SKU 가 없는 라인은 건너뛴다 */
-  private async increase(items: OrderItemEntity[]) {
+  private async increase(
+    items: Pick<OrderItemEntity, 'productVariantId' | 'quantity'>[],
+  ) {
     for (const item of items) {
       if (item.productVariantId !== null) {
         await this.productRepositoryService.increaseStock(

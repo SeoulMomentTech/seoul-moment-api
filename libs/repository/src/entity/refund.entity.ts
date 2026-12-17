@@ -36,6 +36,13 @@ export class RefundEntity extends CommonEntity {
   })
   paymentId: number;
 
+  @Column('int', {
+    name: 'order_request_id',
+    nullable: true,
+    comment: '이 환불을 만든 취소·반품 접수 ID. 금액만 정한 환불이면 NULL',
+  })
+  orderRequestId: number | null;
+
   @Column('enum', {
     enum: PaymentMethod,
     nullable: false,

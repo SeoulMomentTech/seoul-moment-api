@@ -11,6 +11,7 @@ import { LogisticsCallbackController } from './logistics.callback.controller';
 import { LogisticsController } from './logistics.controller';
 import { ParcelLogisticsService } from './parcel-logistics.service';
 import { ParcelProgressService } from './parcel-progress.service';
+import { PurchaseConfirmService } from './purchase-confirm.service';
 
 /**
  * 물류 (ECPay). 편의점 매장 선택과, 관리자 화면·상태 알림이 같이 쓰는 박스 규칙.
@@ -26,6 +27,7 @@ import { ParcelProgressService } from './parcel-progress.service';
     LogisticsSettlementService,
     LogisticsStatusService,
     LogisticsBatchService,
+    PurchaseConfirmService,
   ],
   exports: [
     CvsStoreService,
@@ -33,6 +35,7 @@ import { ParcelProgressService } from './parcel-progress.service';
     ParcelLogisticsService,
     LogisticsSettlementService,
     LogisticsBatchService,
+    PurchaseConfirmService,
   ],
 })
 export class LogisticsModule {}

@@ -19,6 +19,7 @@ import { minutesAgo, sleep } from './payment.util';
 import { InvoiceAdjustService } from '../invoice/invoice-adjust.service';
 import { InvoiceIssueService } from '../invoice/invoice-issue.service';
 import { LogisticsBatchService } from '../logistics/logistics-batch.service';
+import { PurchaseConfirmService } from '../logistics/purchase-confirm.service';
 
 /**
  * 결과 통지가 오지 않는 시도를 정리한다. 스케줄러가 부르고, 테스트는 직접 부른다.
@@ -37,6 +38,7 @@ export class PaymentBatchService {
     private readonly invoiceIssueService: InvoiceIssueService,
     private readonly invoiceAdjustService: InvoiceAdjustService,
     private readonly logisticsBatchService: LogisticsBatchService,
+    private readonly purchaseConfirmService: PurchaseConfirmService,
   ) {}
 
   async runAll(now: Date = new Date()) {
@@ -48,6 +50,8 @@ export class PaymentBatchService {
     await this.invoiceIssueService.retryPending();
     await this.invoiceAdjustService.retryPending();
     await this.logisticsBatchService.reconcile(now);
+    // 잘못 찍힌 수령을 되돌린 뒤에 확정한다
+    await this.purchaseConfirmService.confirmDue(now);
   }
 
   /**

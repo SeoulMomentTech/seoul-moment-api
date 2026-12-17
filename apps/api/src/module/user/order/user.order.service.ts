@@ -15,6 +15,7 @@ import {
 import { CartRepositoryService } from '@app/repository/service/cart.repository.service';
 import { LogisticsRepositoryService } from '@app/repository/service/logistics.repository.service';
 import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
+import { OrderRequestRepositoryService } from '@app/repository/service/order-request.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { PaymentRepositoryService } from '@app/repository/service/payment.repository.service';
 import { ProductRepositoryService } from '@app/repository/service/product.repository.service';
@@ -100,6 +101,7 @@ export class UserOrderService {
     private readonly refundService: RefundService,
     private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
     private readonly logisticsRepositoryService: LogisticsRepositoryService,
+    private readonly orderRequestRepositoryService: OrderRequestRepositoryService,
   ) {}
 
   /**
@@ -327,10 +329,11 @@ export class UserOrderService {
       );
     }
 
-    const [payment, refunds, parcels] = await Promise.all([
+    const [payment, refunds, parcels, requests] = await Promise.all([
       this.paymentRepositoryService.findLatestByOrderId(order.id),
       this.refundRepositoryService.findAllByOrderId(order.id),
       this.orderParcelRepositoryService.findByOrderIds([order.id]),
+      this.orderRequestRepositoryService.findByOrderIds([order.id]),
     ]);
 
     return GetUserOrderResponse.from(
@@ -339,6 +342,7 @@ export class UserOrderService {
       language,
       refunds,
       parcels,
+      requests,
     );
   }
 

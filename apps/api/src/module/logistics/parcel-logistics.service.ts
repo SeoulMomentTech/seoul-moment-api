@@ -17,6 +17,7 @@ import {
   ParcelLogisticsResponse,
   ParcelRegistrationResponse,
 } from './logistics.dto';
+import { ParcelProgressService } from './parcel-progress.service';
 import { toCvsChain } from '../shipping/shipping-quote';
 
 /** 편의점 박스 하나의 상품금액 상한 (ECPay) */
@@ -30,6 +31,7 @@ export class ParcelLogisticsService {
   constructor(
     private readonly logisticsRepositoryService: LogisticsRepositoryService,
     private readonly productRepositoryService: ProductRepositoryService,
+    private readonly parcelProgressService: ParcelProgressService,
   ) {}
 
   /** orders 는 shipping·items 까지 읽은 것이어야 한다. 주문이 없는 박스는 빠진다 */
@@ -41,7 +43,7 @@ export class ParcelLogisticsService {
       return [];
     }
 
-    const [setting, products, registrations] = await Promise.all([
+    const [setting, products, registrations, blocked] = await Promise.all([
       this.logisticsRepositoryService.getSetting(),
       this.productRepositoryService.findProductItemsByIds([
         ...new Set(
@@ -51,19 +53,23 @@ export class ParcelLogisticsService {
       this.logisticsRepositoryService.findLatestByParcelIds(
         parcels.map((parcel) => parcel.id),
       ),
+      this.parcelProgressService.findBlockedParcelIds(orders),
     ]);
 
     return parcels.flatMap((parcel) => {
       const order = orders.find((x) => x.id === parcel.orderId);
 
       return order
-        ? this.describeParcel(
-            order,
-            parcel,
-            setting,
-            products,
-            registrations.find((x) => x.parcelId === parcel.id) ?? null,
-          )
+        ? {
+            ...this.describeParcel(
+              order,
+              parcel,
+              setting,
+              products,
+              registrations.find((x) => x.parcelId === parcel.id) ?? null,
+            ),
+            isShippingBlocked: blocked.includes(parcel.id),
+          }
         : [];
     });
   }
@@ -74,7 +80,7 @@ export class ParcelLogisticsService {
     setting: LogisticsSettingEntity,
     products: ProductItemEntity[],
     registration: LogisticsOrderEntity | null,
-  ): ParcelLogisticsResponse {
+  ): Omit<ParcelLogisticsResponse, 'isShippingBlocked'> {
     const lines = parcel.items.flatMap(({ orderItemId, quantity }) => {
       const item = order.items.find((x) => x.id === orderItemId);
 
@@ -96,8 +102,9 @@ export class ParcelLogisticsService {
         toCvsChain(order.shipping.cvsLogisticsSubType),
       ) ?? [];
 
-    return ParcelLogisticsResponse.of({
+    return {
       parcelId: parcel.id,
+      isConfirmationHeld: parcel.isConfirmationHeld,
       goodsAmount,
       weightG,
       registration: toRegistration(registration),
@@ -109,7 +116,7 @@ export class ParcelLogisticsService {
           isRemoteIsland: order.isRemoteIsland,
         }),
       ),
-    });
+    };
   }
 }
 

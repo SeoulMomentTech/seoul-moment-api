@@ -6,6 +6,7 @@ import {
   ArrayNotEmpty,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsISO8601,
   IsInt,
@@ -76,7 +77,7 @@ export class PostAdminOrderParcelStatusRequest {
 
   @ApiPropertyOptional({
     description:
-      'DELIVERED 일 때 실제 수령 시각 (ISO 8601, 시간대 Z 또는 +08:00 필수). 모르면 생략한다 — 지금 시각으로 채우지 않는다. 나중에 같은 상태로 다시 보내 채울 수 있다. 미래 시각·다른 상태와 함께 보내면 400',
+      'DELIVERED 일 때 실제 수령 시각 (ISO 8601, 시간대 Z 또는 +08:00 필수). 모르면 생략한다 — 지금 시각으로 채우지 않고 자동 구매확정도 하지 않는다. 나중에 같은 상태로 다시 보내 채울 수 있다. 미래 시각·다른 상태와 함께 보내면 400',
     example: '2026-12-17T06:30:00Z',
   })
   @IsOptional()
@@ -114,6 +115,15 @@ export class PatchAdminOrderParcelRequest {
   @IsString()
   @MaxLength(100)
   trackingNo?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      '자동 구매확정 보류. 분쟁·조사 중인 박스를 true 로 두면 7일이 지나도 확정하지 않는다',
+    example: true,
+  })
+  @IsOptional()
+  @IsBoolean()
+  isConfirmationHeld?: boolean;
 }
 
 export class GetAdminOrderParcelEventResponse {

@@ -1,11 +1,14 @@
 import { OrderEventEntity } from '@app/repository/entity/order-event.entity';
+import { OrderItemEntity } from '@app/repository/entity/order-item.entity';
 import { OrderParcelEventEntity } from '@app/repository/entity/order-parcel-event.entity';
 import { OrderParcelEntity } from '@app/repository/entity/order-parcel.entity';
+import { OrderRequestEntity } from '@app/repository/entity/order-request.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { PaymentEntity } from '@app/repository/entity/payment.entity';
 import { RefundEntity } from '@app/repository/entity/refund.entity';
 import { ShipmentEntity } from '@app/repository/entity/shipment.entity';
 import { LanguageCode } from '@app/repository/enum/language.enum';
+import { OrderRequestStatus } from '@app/repository/enum/order-request.enum';
 import {
   AdminOrderChip,
   DeliveryStage,
@@ -15,6 +18,7 @@ import {
   PaymentMethod,
   PurchaseStatus,
 } from '@app/repository/enum/order.enum';
+import { hasOpenKoreaCancel } from '@app/repository/helper/order-quantity.helper';
 import {
   getDeliveryStageLabel,
   getDeliveryStep,
@@ -77,7 +81,7 @@ export class GetAdminOrderListRequest extends ListFilterDto {
 
   @ApiPropertyOptional({
     description:
-      'ALL 전체 / WAITING 24시간 대기 중 / READY 발주 가능 / CANCEL_REQUESTED 취소 요청 / ORDERED 발주 완료. search 는 주문번호·받는 분·상품명·결제 거래번호(우리 번호와 PG 번호 모두)',
+      'ALL 전체 / WAITING 24시간 대기 중 / READY 발주 가능 / CANCEL_REQUESTED 취소 요청(상품 단위 CN 접수 포함) / ORDERED 발주 완료. search 는 주문번호·받는 분·상품명·결제 거래번호(우리 번호와 PG 번호 모두)',
     enum: AdminOrderChip,
     default: AdminOrderChip.ALL,
   })
@@ -204,11 +208,24 @@ export class GetAdminOrderListItemResponse {
 
   @ApiProperty({
     description:
-      '`한국 발주 시작` 버튼 활성 여부. 정상 발주(24시간 경과) 기준이다',
+      '`한국 발주 시작` 버튼 활성 여부. 정상 발주(24시간 경과) 기준이고, 한국 출고 상품의 취소 접수가 남아 있으면 false',
   })
   canStartPurchase: boolean;
 
-  static from(order: OrderEntity, now: Date, language?: LanguageCode) {
+  @ApiProperty({
+    description:
+      '처리를 기다리는 상품 단위 취소(CN)·반품(RF) 접수 수. 0 보다 크면 배지를 보여 준다',
+    example: 0,
+  })
+  openRequestCount: number;
+
+  static from(
+    order: OrderEntity,
+    now: Date,
+    language?: LanguageCode,
+    requests: OrderRequestEntity[] = [],
+    items: OrderItemEntity[] = order.items ?? [],
+  ) {
     const timerState = getTimerState(order, now);
 
     return plainToInstance(this, {
@@ -227,7 +244,12 @@ export class GetAdminOrderListItemResponse {
       cancellationRequested: !!order.cancellationRequestedAt,
       deliveryStage: order.deliveryStage,
       deliveryStageLabel: getDeliveryStageLabel(order.deliveryStage, language),
-      canStartPurchase: timerState === FulfillmentTimerState.READY,
+      canStartPurchase:
+        timerState === FulfillmentTimerState.READY &&
+        !hasOpenKoreaCancel(items, requests),
+      openRequestCount: requests.filter(
+        (request) => request.status === OrderRequestStatus.REQUESTED,
+      ).length,
     });
   }
 }
@@ -427,9 +449,11 @@ export class GetAdminOrderDetailResponse {
       parcels?: OrderParcelEntity[];
       parcelEvents?: OrderParcelEventEntity[];
       parcelLogistics?: ParcelLogisticsResponse[];
+      requests?: OrderRequestEntity[];
     } = {},
   ) {
     const { shipments = [], events = [], refunds = [], parcels = [] } = extra;
+    const requests = extra.requests ?? [];
     const payment = payments[payments.length - 1] ?? null;
 
     return plainToInstance(this, {
@@ -457,9 +481,10 @@ export class GetAdminOrderDetailResponse {
         language,
         refunds,
         parcels,
+        requests,
       ),
       purchase: this.toPurchase(order),
-      timer: GetAdminOrderListItemResponse.from(order, now, language),
+      timer: GetAdminOrderListItemResponse.from(order, now, language, requests),
     });
   }
 

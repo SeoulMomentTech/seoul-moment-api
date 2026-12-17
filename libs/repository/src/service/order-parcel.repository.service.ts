@@ -111,6 +111,7 @@ export class OrderParcelRepositoryService {
         | 'deliveredAt'
         | 'carrier'
         | 'trackingNo'
+        | 'isConfirmationHeld'
       >
     >,
   ) {

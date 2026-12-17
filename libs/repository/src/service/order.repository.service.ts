@@ -42,6 +42,41 @@ const OPEN_FOR_PURCHASE = `o.status = :paid AND o.purchase_status = :notOrdered 
 /** order_event.message 칸 길이 */
 const EVENT_MESSAGE_MAX = 500;
 
+/**
+ * 지금 구매확정할 수량. 기한이 지난 박스에 든 수량에서 반품(접수 포함)을 빼고, 취소(접수 포함)하고
+ * 남은 수량을 넘지 않게 한다 — 취소는 받지 않은 것부터 빠진다. 박스를 나누지 않은 주문은 주문의
+ * 수령일로 본다. 수령일이 없거나 보류·이상 상태인 박스와, 박스가 있는데 담지 않은 수량은 빠진다.
+ * shortcut: 결제 완료 주문의 상품을 매번 모두 훑는다. 배치가 느려지면 수령일 범위로 먼저 자른다.
+ */
+const CONFIRM_TARGETS = `
+  SELECT oi.id, oi.order_id, target.quantity
+  FROM order_item oi
+  JOIN "order" o ON o.id = oi.order_id
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(SUM(lot.quantity), 0) AS quantity FROM (
+      SELECT pi.quantity FROM order_parcel_item pi
+      JOIN order_parcel p ON p.id = pi.parcel_id AND p.delete_date IS NULL
+      WHERE pi.order_item_id = oi.id AND p.status = 'DELIVERED'
+        AND p.delivered_at < $1 AND NOT p.is_confirmation_held
+      UNION ALL
+      SELECT oi.quantity WHERE o.delivery_stage = 'DELIVERED' AND o.delivered_at < $1
+        AND NOT EXISTS (
+          SELECT 1 FROM order_parcel p WHERE p.order_id = o.id AND p.delete_date IS NULL)
+    ) lot
+  ) received
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(SUM(ri.quantity) FILTER (WHERE r.type = 'CANCEL'), 0) AS canceling,
+      COALESCE(SUM(ri.quantity) FILTER (WHERE r.type = 'RETURN'), 0) AS returning
+    FROM order_request_item ri JOIN order_request r ON r.id = ri.request_id
+    WHERE ri.order_item_id = oi.id AND r.status = 'REQUESTED'
+  ) held
+  CROSS JOIN LATERAL (
+    SELECT (LEAST(received.quantity, oi.quantity - oi.canceled_quantity - held.canceling)
+      - oi.returned_quantity - held.returning)::int AS quantity
+  ) target
+  WHERE o.status = 'PAID' AND o.cancellation_requested_at IS NULL
+    AND target.quantity > oi.confirmed_quantity`;
+
 /** 배치가 한 번에 집는 건수 */
 const BATCH_LIMIT = 100;
 
@@ -219,6 +254,59 @@ export class OrderRepositoryService {
     });
   }
 
+  /**
+   * 승인된 취소·반품 수량을 더한다. 주문 행을 잠근 트랜잭션 안에서 부른다.
+   * 남은 수량보다 많으면 고치지 않고 false.
+   */
+  async addSettledQuantity(
+    itemId: number,
+    column: 'canceledQuantity' | 'returnedQuantity',
+    quantity: number,
+  ): Promise<boolean> {
+    const field =
+      column === 'canceledQuantity' ? 'canceled_quantity' : 'returned_quantity';
+    const result = await this.orderItemRepository
+      .createQueryBuilder()
+      .update(OrderItemEntity)
+      .set({
+        [column]: () => `${field} + :added`,
+        confirmedQuantity: () =>
+          'LEAST(confirmed_quantity, quantity - canceled_quantity - returned_quantity - :added)',
+      })
+      .where('id = :itemId', { itemId })
+      .andWhere('quantity - canceled_quantity - returned_quantity >= :added')
+      .setParameter('added', quantity)
+      .execute();
+
+    return (result.affected ?? 0) === 1;
+  }
+
+  async findOrderIdsToConfirm(cutoff: Date): Promise<number[]> {
+    const rows: { order_id: number }[] = await this.orderRepository.query(
+      `SELECT DISTINCT order_id FROM (${CONFIRM_TARGETS}) t ORDER BY order_id LIMIT ${BATCH_LIMIT}`,
+      [cutoff],
+    );
+
+    return rows.map((row) => row.order_id);
+  }
+
+  /** 주문 행을 잠근 트랜잭션 안에서 부른다. 이번에 확정한 상품과 확정 수량 합을 돌려준다 */
+  async confirmItems(
+    orderId: number,
+    cutoff: Date,
+    now: Date,
+  ): Promise<{ orderItemId: number; quantity: number }[]> {
+    const [rows] = await this.orderRepository.query(
+      `UPDATE order_item SET confirmed_quantity = t.quantity, confirmed_at = $2
+       FROM (${CONFIRM_TARGETS} AND o.id = $3) t
+       WHERE order_item.id = t.id
+       RETURNING order_item.id AS "orderItemId", order_item.confirmed_quantity AS quantity`,
+      [cutoff, now, orderId],
+    );
+
+    return rows;
+  }
+
   async updateOrder(
     id: number,
     fields: Partial<Pick<OrderEntity, 'status' | 'stockReserved' | 'paidAt'>>,
@@ -387,8 +475,9 @@ export class OrderRepositoryService {
     const conditions: Partial<Record<AdminOrderChip, string>> = {
       [AdminOrderChip.WAITING]: `${OPEN_FOR_PURCHASE} AND ${waitUntil} > :now`,
       [AdminOrderChip.READY]: `${OPEN_FOR_PURCHASE} AND ${waitUntil} <= :now`,
-      [AdminOrderChip.CANCEL_REQUESTED]:
-        'o.cancellation_requested_at IS NOT NULL',
+      [AdminOrderChip.CANCEL_REQUESTED]: `(o.cancellation_requested_at IS NOT NULL OR EXISTS (
+           SELECT 1 FROM order_request r
+           WHERE r.order_id = o.id AND r.type = 'CANCEL' AND r.status = 'REQUESTED'))`,
       [AdminOrderChip.ORDERED]: 'o.purchase_status = :ordered',
     };
 

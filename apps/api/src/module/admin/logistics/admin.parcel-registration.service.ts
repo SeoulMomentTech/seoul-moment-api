@@ -214,7 +214,11 @@ export class AdminParcelRegistrationService {
       throw new RegisterFailure(ParcelRegisterFailure.HANDED_OVER);
     }
 
-    if (await this.parcelProgressService.isClosing(order)) {
+    const blocked = await this.parcelProgressService.findBlockedParcelIds([
+      order,
+    ]);
+
+    if (blocked.includes(parcelId)) {
       throw new RegisterFailure(ParcelRegisterFailure.ORDER_CLOSED);
     }
 
@@ -260,7 +264,7 @@ export class AdminParcelRegistrationService {
     );
   }
 
-  /** 접수된 박스를 채널별로 묶어 출력 form 을 만든다 (편의점마다 양식이 달라 섞을 수 없다) */
+  /** 접수된 박스를 채널·접수 상점별로 묶어 출력 form 을 만든다 (양식과 서명이 달라 섞을 수 없다) */
   async print({
     parcelIds,
     printMode = 1,
@@ -282,36 +286,42 @@ export class AdminParcelRegistrationService {
 
     await this.assertNotBlocked(parcelIds);
 
-    return Object.values(LogisticsChannel).flatMap((channel) => {
-      const rows = parcelIds
-        .map((id) => created.find((x) => x.parcelId === id))
-        .filter((x) => x.channel === channel);
+    const ordered = parcelIds.map((id) =>
+      created.find((x) => x.parcelId === id),
+    );
+    const merchantIds = [...new Set(ordered.map((x) => x.merchantId))];
 
-      return rows.length > 0
-        ? {
-            channel,
-            parcelIds: rows.map((x) => x.parcelId),
-            ...this.buildPrintForm(channel, rows, printMode),
-          }
-        : [];
-    });
+    return Object.values(LogisticsChannel).flatMap((channel) =>
+      merchantIds.flatMap((merchantId) => {
+        const rows = ordered.filter(
+          (x) => x.channel === channel && x.merchantId === merchantId,
+        );
+
+        return rows.length > 0
+          ? {
+              channel,
+              parcelIds: rows.map((x) => x.parcelId),
+              ...this.buildPrintForm(channel, rows, printMode),
+            }
+          : [];
+      }),
+    );
   }
 
-  /** 취소·환불 중인 주문의 운송장이 나가지 않게 한다 */
+  /** 취소·환불 중인 주문·상품의 운송장이 나가지 않게 한다 */
   private async assertNotBlocked(parcelIds: number[]): Promise<void> {
     const parcels =
       await this.orderParcelRepositoryService.findByIds(parcelIds);
-    const orders = await this.orderRepositoryService.findWithItemsByIds([
+    const orders = await this.orderRepositoryService.findByIds([
       ...new Set(parcels.map((parcel) => parcel.orderId)),
     ]);
-    const blocked = await this.parcelProgressService.findBlockedParcelIds(
-      orders,
-      parcels,
-    );
+    const blocked = (
+      await this.parcelProgressService.findBlockedParcelIds(orders)
+    ).filter((id) => parcelIds.includes(id));
 
     if (blocked.length > 0) {
       throw new ServiceError(
-        `Parcels must not be shipped (order canceled or being canceled): ${blocked.join(', ')}`,
+        `Parcels must not be shipped (canceled or being canceled): ${blocked.join(', ')}`,
         ServiceErrorCode.CONFLICT,
         { parcelIds: blocked },
       );
@@ -325,7 +335,10 @@ export class AdminParcelRegistrationService {
   ) {
     const join = (key: 'logisticsId' | 'cvsPaymentNo' | 'cvsValidationNo') =>
       rows.map((row) => row[key]).join(',');
-    const ids = { AllPayLogisticsID: join('logisticsId') };
+    const ids = {
+      MerchantID: rows[0].merchantId,
+      AllPayLogisticsID: join('logisticsId'),
+    };
     const mode = { PrintMode: String(printMode) };
 
     switch (channel) {
@@ -413,6 +426,7 @@ export class AdminParcelRegistrationService {
 
   private async cancelAtEcpay(active: LogisticsOrderEntity): Promise<void> {
     const outcome = await this.ecpayLogisticsService.cancel(active.channel, {
+      MerchantID: active.merchantId,
       AllPayLogisticsID: active.logisticsId,
       CVSPaymentNo: active.cvsPaymentNo,
       CVSValidationNo: active.cvsValidationNo,

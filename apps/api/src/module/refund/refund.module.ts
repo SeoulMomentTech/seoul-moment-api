@@ -7,6 +7,7 @@ import { Module } from '@nestjs/common';
 
 import { EcpayCardRefundService } from './ecpay-card-refund.service';
 import { RefundNoticeService } from './refund-notice.service';
+import { RefundScheduler } from './refund.scheduler';
 import { RefundService } from './refund.service';
 import { InvoiceModule } from '../invoice/invoice.module';
 import { PaymentModule } from '../payment/payment.module';
@@ -24,7 +25,12 @@ import { PaymentModule } from '../payment/payment.module';
     // 환불 완료 메일
     ExternalGoogleModule,
   ],
-  providers: [RefundService, EcpayCardRefundService, RefundNoticeService],
+  providers: [
+    RefundService,
+    RefundScheduler,
+    EcpayCardRefundService,
+    RefundNoticeService,
+  ],
   exports: [RefundService],
 })
 export class RefundModule {}

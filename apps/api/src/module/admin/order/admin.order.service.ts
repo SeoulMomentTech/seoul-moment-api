@@ -5,19 +5,27 @@ import { OrderParcelEntity } from '@app/repository/entity/order-parcel.entity';
 import { OrderEntity } from '@app/repository/entity/order.entity';
 import { LanguageCode } from '@app/repository/enum/language.enum';
 import {
+  OrderRequestStatus,
+  OrderRequestType,
+} from '@app/repository/enum/order-request.enum';
+import {
   DeliveryStage,
   FulfillmentTimerState,
   OrderEventType,
   OrderStatus,
 } from '@app/repository/enum/order.enum';
+import { hasOpenKoreaCancel } from '@app/repository/helper/order-quantity.helper';
 import { getTimerState } from '@app/repository/helper/order-status.helper';
 import {
+  excludeCanceledParcels,
   getOrderStageFromParcels,
   getParcelsDeliveredAt,
   hasUnassigned,
+  isHandedOver,
 } from '@app/repository/helper/parcel-status.helper';
 import { getOpenRefund } from '@app/repository/helper/refund.helper';
 import { OrderParcelRepositoryService } from '@app/repository/service/order-parcel.repository.service';
+import { OrderRequestRepositoryService } from '@app/repository/service/order-request.repository.service';
 import { OrderRepositoryService } from '@app/repository/service/order.repository.service';
 import { PaymentRepositoryService } from '@app/repository/service/payment.repository.service';
 import { RefundRepositoryService } from '@app/repository/service/refund.repository.service';
@@ -36,6 +44,7 @@ import {
   PostAdminOrderPurchaseRequest,
 } from './admin.order.dto';
 import { ParcelLogisticsService } from '../../logistics/parcel-logistics.service';
+import { ParcelProgressService } from '../../logistics/parcel-progress.service';
 
 /** 날짜 경계는 모두 대만 현지 기준이다 (명세 v6 §9A.2) */
 const TZ = 'Asia/Taipei';
@@ -49,6 +58,8 @@ export class AdminOrderService {
     private readonly refundRepositoryService: RefundRepositoryService,
     private readonly orderParcelRepositoryService: OrderParcelRepositoryService,
     private readonly parcelLogisticsService: ParcelLogisticsService,
+    private readonly parcelProgressService: ParcelProgressService,
+    private readonly orderRequestRepositoryService: OrderRequestRepositoryService,
   ) {}
 
   async getSummary(): Promise<GetAdminOrderSummaryResponse> {
@@ -88,9 +99,22 @@ export class AdminOrderService {
       now,
     );
 
+    const requests = await this.orderRequestRepositoryService.findByOrderIds(
+      orders.map((order) => order.id),
+    );
+    const requested = await this.orderRepositoryService.findWithItemsByIds([
+      ...new Set(requests.map((request) => request.orderId)),
+    ]);
+
     return [
       orders.map((order) =>
-        GetAdminOrderListItemResponse.from(order, now, language),
+        GetAdminOrderListItemResponse.from(
+          order,
+          now,
+          language,
+          requests.filter((request) => request.orderId === order.id),
+          requested.find((x) => x.id === order.id)?.items,
+        ),
       ),
       total,
     ];
@@ -121,13 +145,15 @@ export class AdminOrderService {
       );
     }
 
-    const [payments, shipments, events, refunds, parcels] = await Promise.all([
-      this.paymentRepositoryService.findByOrderIds([order.id]),
-      this.shipmentRepositoryService.findByOrderId(order.id),
-      this.orderRepositoryService.findEventsByOrderId(order.id),
-      this.refundRepositoryService.findAllByOrderId(order.id),
-      this.orderParcelRepositoryService.findByOrderIds([order.id]),
-    ]);
+    const [payments, shipments, events, refunds, parcels, requests] =
+      await Promise.all([
+        this.paymentRepositoryService.findByOrderIds([order.id]),
+        this.shipmentRepositoryService.findByOrderId(order.id),
+        this.orderRepositoryService.findEventsByOrderId(order.id),
+        this.refundRepositoryService.findAllByOrderId(order.id),
+        this.orderParcelRepositoryService.findByOrderIds([order.id]),
+        this.orderRequestRepositoryService.findByOrderIds([order.id]),
+      ]);
     const parcelEvents = await this.orderParcelRepositoryService.findEvents(
       parcels.map((parcel) => parcel.id),
     );
@@ -141,7 +167,15 @@ export class AdminOrderService {
       payments,
       new Date(),
       language,
-      { shipments, events, refunds, parcels, parcelEvents, parcelLogistics },
+      {
+        shipments,
+        events,
+        refunds,
+        parcels,
+        parcelEvents,
+        parcelLogistics,
+        requests,
+      },
     );
   }
 
@@ -156,9 +190,13 @@ export class AdminOrderService {
     id: number,
     dto: PostAdminOrderPurchaseRequest,
   ): Promise<void> {
-    const order = await this.findOrThrow(id);
+    await this.findOrThrow(id);
+
+    const order = await this.orderRepositoryService.findByIdForUpdate(id);
     const now = new Date();
     const { isEarly, earlyReason } = this.checkPurchasable(order, dto, now);
+
+    await this.assertNoOpenCancel(id);
 
     const updated = await this.orderRepositoryService.markPurchased(id, {
       supplierOrderedAt: now,
@@ -186,6 +224,41 @@ export class AdminOrderService {
     ]);
   }
 
+  /** 취소할지 정해지지 않은 상품까지 사지 않게 한다 */
+  private async assertNoOpenCancel(id: number) {
+    const [items, requests] = await Promise.all([
+      this.orderRepositoryService.findItemsByOrderId(id),
+      this.orderRequestRepositoryService.findByOrderIds([id]),
+    ]);
+
+    if (hasOpenKoreaCancel(items, requests)) {
+      throw new ServiceError(
+        `Order ${id} has an open cancel request. Approve or close it first`,
+        ServiceErrorCode.CONFLICT,
+      );
+    }
+  }
+
+  /** 상품 단위 접수로 전체를 취소한 주문은 그 접수를 종료하면 같이 풀린다 */
+  private async assertNoItemCancel(id: number) {
+    const requests = await this.orderRequestRepositoryService.findByOrderIds([
+      id,
+    ]);
+
+    if (
+      requests.some(
+        (request) =>
+          request.type === OrderRequestType.CANCEL &&
+          request.status === OrderRequestStatus.REQUESTED,
+      )
+    ) {
+      throw new ServiceError(
+        `Order ${id} has an open cancel request. Close it instead`,
+        ServiceErrorCode.CONFLICT,
+      );
+    }
+  }
+
   /** 접수된 취소·계약해제를 되돌린다 (고객이 철회했을 때). 다시 발주할 수 있게 된다 */
   @Transactional()
   async withdrawCancelRequest(adminId: number, id: number): Promise<void> {
@@ -200,6 +273,9 @@ export class AdminOrderService {
         ServiceErrorCode.CONFLICT,
       );
     }
+
+    await this.assertNoItemCancel(id);
+
     const withdrawn =
       await this.orderRepositoryService.withdrawCancellation(id);
 
@@ -233,6 +309,7 @@ export class AdminOrderService {
     const deliveredAt = this.resolveDeliveredAt(dto);
     const ids = [...new Set(dto.orderIds)];
     const paid = await this.lockPaidOrders(ids);
+    await this.assertCanHandOver(paid, dto.deliveryStage);
     const parcels = await this.assertFollowsParcels(ids, dto);
 
     // 같은 단계로 다시 누른 주문은 건드리지 않는다 (수령 시각을 덮지 않게)
@@ -275,6 +352,41 @@ export class AdminOrderService {
     );
   }
 
+  /** 취소되는 중이거나 취소 접수가 남은 주문은 새로 넘기거나 출고 전으로 되돌리지 못한다 (박스와 같은 규칙) */
+  private async assertCanHandOver(orders: OrderEntity[], stage: DeliveryStage) {
+    const crossing = orders.filter(
+      (order) => isHandedOver(stage) !== isHandedOver(order.deliveryStage),
+    );
+    const requests = await this.orderRequestRepositoryService.findByOrderIds(
+      crossing.map((order) => order.id),
+    );
+    const blocked: number[] = [];
+
+    for (const order of crossing) {
+      const hasOpenCancel = requests.some(
+        (x) =>
+          x.orderId === order.id &&
+          x.type === OrderRequestType.CANCEL &&
+          x.status === OrderRequestStatus.REQUESTED,
+      );
+
+      if (
+        hasOpenCancel ||
+        (await this.parcelProgressService.isClosing(order))
+      ) {
+        blocked.push(order.id);
+      }
+    }
+
+    if (blocked.length > 0) {
+      throw new ServiceError(
+        `Orders are being canceled: ${blocked.join(', ')}`,
+        ServiceErrorCode.CONFLICT,
+        { orderIds: blocked },
+      );
+    }
+  }
+
   /** 하나라도 없거나 결제 완료가 아니면 전부 막는다 */
   private async lockPaidOrders(ids: number[]): Promise<OrderEntity[]> {
     const orders = await this.orderRepositoryService.findByIdsForUpdate(ids);
@@ -305,11 +417,21 @@ export class AdminOrderService {
     const parcels =
       await this.orderParcelRepositoryService.findByOrderIds(orderIds);
     const blocked: number[] = [];
+    const live: OrderParcelEntity[] = [];
 
     for (const orderId of new Set(parcels.map((parcel) => parcel.orderId))) {
       const items =
         await this.orderRepositoryService.findItemsByOrderId(orderId);
-      const own = parcels.filter((parcel) => parcel.orderId === orderId);
+      const own = excludeCanceledParcels(
+        items,
+        parcels.filter((parcel) => parcel.orderId === orderId),
+      );
+
+      if (own.length === 0) {
+        continue;
+      }
+
+      live.push(...own);
 
       if (
         dto.deliveredAt ||
@@ -328,7 +450,7 @@ export class AdminOrderService {
       );
     }
 
-    return parcels;
+    return live;
   }
 
   /** 수령 시각은 법정 기간의 기준이라, 덮거나 지울 때 이전 값을 이력에 남긴다 */

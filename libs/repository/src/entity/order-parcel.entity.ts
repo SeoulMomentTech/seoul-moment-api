@@ -71,6 +71,14 @@ export class OrderParcelEntity extends CommonEntity {
   })
   deliveredAt: Date | null;
 
+  @Column('boolean', {
+    name: 'is_confirmation_held',
+    nullable: false,
+    default: false,
+    comment: '관리자가 자동 구매확정을 보류한 박스 (분쟁·조사 중)',
+  })
+  isConfirmationHeld: boolean;
+
   @OneToMany(() => OrderParcelItemEntity, (item) => item.parcel, {
     cascade: ['insert'],
   })

@@ -3,10 +3,12 @@ import { Configuration } from '@app/config/configuration';
 import { RepositoryModule } from '@app/repository/repository.module';
 import { Module } from '@nestjs/common';
 
+import { UserOrderRequestController } from './user.order-request.controller';
 import { UserOrderController } from './user.order.controller';
 import { UserOrderService } from './user.order.service';
 import { InvoiceModule } from '../../invoice/invoice.module';
 import { LogisticsModule } from '../../logistics/logistics.module';
+import { OrderRequestModule } from '../../order-request/order-request.module';
 import { RefundModule } from '../../refund/refund.module';
 import { UserCartModule } from '../cart/user.cart.module';
 
@@ -20,8 +22,10 @@ import { UserCartModule } from '../cart/user.cart.module';
     InvoiceModule,
     // 24시간 안 · 발주 전 취소의 자동 환불
     RefundModule,
+    // 상품 단위 취소·반품 접수
+    OrderRequestModule,
   ],
-  controllers: [UserOrderController],
+  controllers: [UserOrderController, UserOrderRequestController],
   providers: [UserOrderService],
 })
 export class UserOrderModule {}
